@@ -169,23 +169,55 @@ func TestParseNestedCodeBlocks(t *testing.T) {
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
-			got := Parse([]byte(c.code + "\n# 見出し\n\n[[タグ]] [本文](after.md)\n\n![](after.png)\n"))
-			if got.Title != "見出し" {
-				t.Errorf("見出しが違う: %q", got.Title)
-			}
-			if !reflect.DeepEqual(got.Tags, []string{"タグ"}) {
-				t.Errorf("タグが違う: %v", got.Tags)
-			}
-			if !reflect.DeepEqual(got.Links, []string{"after.md"}) {
-				t.Errorf("リンクが違う: %v", got.Links)
-			}
-			if got.Thumbnail != "after.png" {
-				t.Errorf("サムネイルが違う: %q", got.Thumbnail)
-			}
-			if !strings.HasSuffix(got.Preview, "見出し タグ 本文") || strings.Contains(got.Preview, "example") {
-				t.Errorf("抜粋が違う: %q", got.Preview)
-			}
+			checkCodeSkipped(t, c.code)
 		})
+	}
+}
+
+// リストの記号と同じ行で始まるコードブロックも、終わりまでをコードとして読むこと。
+func TestParseCodeBlocksInListItems(t *testing.T) {
+	const inner = "[[例]] [例](example.md) ![](example.png)\n"
+	cases := []struct {
+		name string
+		code string
+	}{
+		{"箇条書き", "- ```sh\n  " + inner + "  ```\n"},
+		{"番号", "10. ~~~\n    " + inner + "    ~~~\n"},
+		{"入れ子のリスト", "* 1) ```\n     " + inner + "     ```\n"},
+		{"記号の後ろがタブ", "-\t```\n\t" + inner + "\t```\n"},
+		{"入れ子のコードブロック", "- ````md\n  ```\n  " + inner + "  ````\n"},
+		{"続く項目", "- ```\n  " + inner + "  ```\n- ```\n\n  " + inner + "  ```\n"},
+		{"閉じないまま項目が終わる", "- ```\n  " + inner + "- ```\n  " + inner},
+		{"コードの中にあるリストの記号", "```md\n- ```\n" + inner + "```\n"},
+		{"1 行に収まるコードは始まりにしない", "- ```[[例]]```\n"},
+		{"記号の後ろに空白が無ければリストではない", "-```\n"},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			checkCodeSkipped(t, c.code)
+			checkCodeSkipped(t, strings.ReplaceAll(c.code, "\n", "\r\n"))
+		})
+	}
+}
+
+// checkCodeSkipped は、code の中からは何も読まず、その後ろの本文は読んでいることを確かめる。
+func checkCodeSkipped(t *testing.T, code string) {
+	t.Helper()
+	got := Parse([]byte(code + "\n# 見出し\n\n[[タグ]] [本文](after.md)\n\n![](after.png)\n"))
+	if got.Title != "見出し" {
+		t.Errorf("見出しが違う: %q", got.Title)
+	}
+	if !reflect.DeepEqual(got.Tags, []string{"タグ"}) {
+		t.Errorf("タグが違う: %v", got.Tags)
+	}
+	if !reflect.DeepEqual(got.Links, []string{"after.md"}) {
+		t.Errorf("リンクが違う: %v", got.Links)
+	}
+	if got.Thumbnail != "after.png" {
+		t.Errorf("サムネイルが違う: %q", got.Thumbnail)
+	}
+	if !strings.HasSuffix(got.Preview, "見出し タグ 本文") || strings.Contains(got.Preview, "example") {
+		t.Errorf("抜粋が違う: %q", got.Preview)
 	}
 }
 
