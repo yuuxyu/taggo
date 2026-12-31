@@ -4,6 +4,21 @@
 
 書式は [Keep a Changelog](https://keepachangelog.com/ja/1.1.0/) に、バージョン番号は [セマンティックバージョニング](https://semver.org/lang/ja/) に従います。
 
+## [0.11.0] - 2026-12-31
+
+Linux でも動くようにしました。
+
+### 追加
+
+- Linux に対応した。リリースに `taggo-linux-amd64.tar.gz` を添付する（WebKitGTK 4.1 が要る。入れ方は README の「インストール」にあります）
+  - 削除したページは、ファイルマネージャーと共通のごみ箱へ移す
+  - ノートを保存しても、ファイルの権限とシンボリックリンクを保つ
+  - 大文字小文字だけが違うファイル（`Golang.md` と `golang.md`）が並んでいても、名前の変更などで片方がもう片方を上書きしない
+
+### 変更
+
+- まだ無いページを作るとき、読み込みの上限で一覧に載っていないノートに、拡張子（`.md` / `.markdown`）だけが違う同じ名前のものがあれば、新しく作らずにそれを開くようにした
+
 ## [0.10.1] - 2026-11-23
 
 先頭に BOM があるノートで、見出しをタイトルとして読めるようにしました。
@@ -244,6 +259,7 @@ Ctrl + L で、どの画面からでも検索バーへ移れるようにしま�
 - ユーザ設定（起動時のフォルダ・既定の並び順・走査の上限件数・テーマ）
 - `--folder` オプションで開くフォルダを指定して起動
 
+[0.11.0]: https://github.com/yuuxyu/taggo/releases/tag/v0.11.0
 [0.10.1]: https://github.com/yuuxyu/taggo/releases/tag/v0.10.1
 [0.10.0]: https://github.com/yuuxyu/taggo/releases/tag/v0.10.0
 [0.9.1]: https://github.com/yuuxyu/taggo/releases/tag/v0.9.1
