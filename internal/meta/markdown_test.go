@@ -130,6 +130,31 @@ Markdown 以外へのリンクも対象外: [メモ帳](./memo.txt)。
 	}
 }
 
+// コードの中に書いたリンクは、リンクとして読まないこと。名前の変更（RenameRefs）もコードの中は
+// 書き換えないので、読むとリンク元に数えたまま、行き先の名前だけが古くなる。
+func TestParseIgnoresLinksInCode(t *testing.T) {
+	body := strings.Join([]string{
+		"# 見出し",
+		"",
+		"[前](before.md) と `[インライン](inline.md)` と [`code` の説明](label.md)。",
+		"",
+		"```md",
+		"[コードブロック](fence.md)",
+		"```",
+		"",
+		"~~~",
+		"[波線のコードブロック](tilde.md)",
+		"~~~",
+		"",
+		"[表示文字が",
+		"行をまたぐ](after.md)",
+	}, "\n")
+	want := []string{"before.md", "label.md", "after.md"}
+	if got := Parse([]byte(body)).Links; !reflect.DeepEqual(got, want) {
+		t.Fatalf("リンクの抽出が違う: got %v, want %v", got, want)
+	}
+}
+
 // 本文の [[タグ]] を、出てくる順に集めること。コードの中は読まない。
 func TestBodyTags(t *testing.T) {
 	body := []byte(strings.Join([]string{

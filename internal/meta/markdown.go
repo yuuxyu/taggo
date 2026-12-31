@@ -153,21 +153,27 @@ func firstHeading(body []byte) string {
 // 重複の除去と正規化は、エントリへ入れるときに行う。
 func bodyTags(body []byte) []string {
 	var out []string
+	for _, m := range bracketTagRe.FindAllStringSubmatch(outsideCode(body), -1) {
+		out = append(out, m[1])
+	}
+	return out
+}
+
+// outsideCode は、本文からコードブロックとインラインコードを取り除く。
+// タグとリンクは、名前の変更で書き換える範囲（RenameRefs）と同じく、コードの外だけから読む。
+func outsideCode(body []byte) string {
+	var b strings.Builder
 	inFence := false
-	for line := range strings.SplitSeq(string(body), "\n") {
-		l := strings.TrimSpace(line)
-		if isFence(l) {
+	for line := range strings.SplitAfterSeq(string(body), "\n") {
+		if isFence(strings.TrimSpace(line)) {
 			inFence = !inFence
 			continue
 		}
-		if inFence || !strings.Contains(l, "[[") {
-			continue
-		}
-		for _, m := range bracketTagRe.FindAllStringSubmatch(stripInlineCode(l), -1) {
-			out = append(out, m[1])
+		if !inFence {
+			b.WriteString(stripInlineCode(line))
 		}
 	}
-	return out
+	return b.String()
 }
 
 // isFence は、前後の空白を除いた 1 行が、コードブロックの始まりか終わりの行かを判定する。
@@ -237,16 +243,16 @@ func closingBackticks(s string, n int) int {
 // 対象は Markdown のリンクのうち .md / .markdown を指しているものだけで、
 // 行き先は `./sub/impl.md` のように書かれたまま返す。どのノートを指すのかは、
 // ファイルの位置を知っている store 側で解決する。
-// 画像と外部 URL は対象にしない。
+// 画像と外部 URL、コードの中に書かれたものは対象にしない。
 func noteLinks(body []byte) []string {
 	seen := map[string]struct{}{}
 	var out []string
 
-	for _, m := range mdLinkRe.FindAllSubmatch(body, -1) {
-		if len(m[1]) > 0 {
+	for _, m := range mdLinkRe.FindAllStringSubmatch(outsideCode(body), -1) {
+		if m[1] != "" {
 			continue // 画像
 		}
-		href, ok := noteFileLink(string(m[2]))
+		href, ok := noteFileLink(m[2])
 		if !ok {
 			continue
 		}
