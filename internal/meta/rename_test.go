@@ -9,7 +9,7 @@ import (
 // 本物では呼び出し側がリンク元の位置から解決するが、ここでは書かれたパスで決めうちにする。
 func linksToPage(link string) bool {
 	switch strings.ToLower(link) {
-	case "page.md", "./page.md", "/page.md", "../wiki/page.md", "page.markdown", "./my page.md":
+	case "page.md", "./page.md", "/page.md", "../wiki/page.md", "page.markdown", "./my page.md", "./[[page]]/../page.md":
 		return true
 	}
 	return false
@@ -48,6 +48,22 @@ func TestRenameRefsRewrite(t *testing.T) {
 			name: "コードの中は触らない",
 			in:   "`[[page]]` [[page]]\n```\n[[page]] [page](./page.md)\n```\n~~~\n[[page]]\n~~~\n",
 			want: "`[[page]]` [[newpage]]\n```\n[[page]] [page](./page.md)\n```\n~~~\n[[page]]\n~~~\n",
+		},
+		{
+			name: "表示文字やタイトルにコードを含むリンク",
+			in:   "[`page` の説明](page.md) と [`page`](./page.md) と [a `]` b](page.md \"`題`\") と `x` [page](page.md) [[page]]\n",
+			want: "[`page` の説明](newpage.md) と [`page`](./newpage.md) と [a `]` b](newpage.md \"`題`\") と `x` [newpage](newpage.md) [[newpage]]\n",
+		},
+		{
+			name: "コードの一部だけがリンクに見えるものは触らない",
+			in:   "`[page`](page.md) [page`](page.md)` [`x`](other.md) ![`x`](page.md)\n",
+			want: "`[page`](page.md) [page`](page.md)` [`x`](other.md) ![`x`](page.md)\n",
+		},
+		{
+			// 行き先とタグの範囲が重なるときは、行き先の書き換えを優先する。
+			name: "リンクの行き先の途中とタイトルにあるタグ",
+			in:   "[x](./[[page]]/../page.md) [y](page.md \"[[page]]\")\n",
+			want: "[x](./[[page]]/../newpage.md) [y](newpage.md \"[[newpage]]\")\n",
 		},
 		{
 			name: "Front Matter の中は触らない",

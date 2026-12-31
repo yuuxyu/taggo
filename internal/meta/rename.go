@@ -5,6 +5,7 @@ import (
 	"net/url"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 
 	"github.com/yuuxyu/taggo/internal/model"
@@ -16,10 +17,8 @@ import (
 //
 //	1 … 画像の印の "!"
 //	2 … 表示文字
-//	3 … "(" の直後の空白と "<"
-//	4 … 行き先
-//	5 … ">" とタイトル
-var renameLinkRe = regexp.MustCompile(`(!?)\[([^\]\[]*)\]\((\s*<?)([^)<>\s]+)(>?[^)]*)\)`)
+//	3 … 行き先
+var renameLinkRe = regexp.MustCompile(`(!?)\[([^\]\[]*)\]\(\s*<?([^)<>\s]+)>?[^)]*\)`)
 
 // linkNameEscaper は、新しい名前をリンクの行き先へ書くときに、リンクとして
 // 読めなくなる文字だけを % で書き表す。日本語などはそのまま書く。
@@ -77,13 +76,7 @@ func (r RenameRefs) Rewrite(raw []byte) ([]byte, bool) {
 			b.WriteString(line)
 			continue
 		}
-		last := 0
-		for _, span := range inlineCodeSpans(line) {
-			b.WriteString(r.rewriteText(line[last:span[0]], oldKey))
-			b.WriteString(line[span[0]:span[1]])
-			last = span[1]
-		}
-		b.WriteString(r.rewriteText(line[last:], oldKey))
+		b.WriteString(r.rewriteLine(line, oldKey))
 	}
 
 	out := b.String()
@@ -109,35 +102,52 @@ func (r RenameRefs) renameHeading(text, oldKey string) string {
 	return text[:start] + r.NewName + text[start+len(name):]
 }
 
-// rewriteText は、コードの外にある文字列の中の参照を書き換える。
-func (r RenameRefs) rewriteText(s, oldKey string) string {
-	if s == "" {
-		return s
-	}
-	s = renameLinkRe.ReplaceAllStringFunc(s, func(m string) string {
-		return r.rewriteLink(m, oldKey)
-	})
-	return bracketTagRe.ReplaceAllStringFunc(s, func(m string) string {
-		if model.TagKey(m[2:len(m)-2]) != oldKey {
-			return m
-		}
-		return "[[" + r.NewName + "]]"
-	})
+// textEdit は、文字列の start から end までを text に置き換える書き換え 1 つ。
+type textEdit struct {
+	start, end int
+	text       string
 }
 
-// rewriteLink は Markdown のリンク 1 つが名前を変えるページを指していれば、
-// その行き先と表示文字を書き換える。
-func (r RenameRefs) rewriteLink(m, oldKey string) string {
-	g := renameLinkRe.FindStringSubmatch(m)
-	image, label, open, href, rest := g[1], g[2], g[3], g[4], g[5]
-	if image != "" {
-		return m
+// rewriteLine は、コードブロックの外にある 1 行の中の参照を書き換える。
+//
+// 参照は、インラインコードを同じ長さの NUL で伏せた行から探し、元の行のほうを書き換える。
+// コードの中の参照は見つからず、表示文字にコードを含むリンクは 1 つのリンクとして見つかる。
+func (r RenameRefs) rewriteLine(line, oldKey string) string {
+	hidden := []byte(line)
+	for _, span := range inlineCodeSpans(line) {
+		clear(hidden[span[0]:span[1]])
 	}
-	link, ok := noteFileLink(href)
-	if !ok || r.LinksTo == nil || !r.LinksTo(link) {
-		return m
+
+	var edits []textEdit
+	for _, m := range renameLinkRe.FindAllSubmatchIndex(hidden, -1) {
+		image, label, href := line[m[2]:m[3]], line[m[4]:m[5]], line[m[6]:m[7]]
+		link, ok := noteFileLink(href)
+		if image != "" || !ok || r.LinksTo == nil || !r.LinksTo(link) {
+			continue
+		}
+		edits = append(edits,
+			textEdit{m[4], m[5], r.renameLabel(label, oldKey)},
+			textEdit{m[6], m[7], r.renameHref(href)})
 	}
-	return "[" + r.renameLabel(label, oldKey) + "](" + open + r.renameHref(href) + rest + ")"
+	for _, m := range bracketTagRe.FindAllSubmatchIndex(hidden, -1) {
+		if model.TagKey(line[m[2]:m[3]]) == oldKey {
+			edits = append(edits, textEdit{m[2], m[3], r.NewName})
+		}
+	}
+	slices.SortStableFunc(edits, func(a, b textEdit) int { return a.start - b.start })
+
+	var b strings.Builder
+	last := 0
+	for _, e := range edits {
+		if e.start < last {
+			continue // リンクの行き先の途中に [[タグ]] の形がある。行き先の書き換えを優先する
+		}
+		b.WriteString(line[last:e.start])
+		b.WriteString(e.text)
+		last = e.end
+	}
+	b.WriteString(line[last:])
+	return b.String()
 }
 
 // renameHref はリンクの行き先のうち、ファイル名の拡張子を除いた部分だけを新しい名前にする。
