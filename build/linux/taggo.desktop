@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=taggo
+Comment=Markdown を使った、タグ管理のローカル Wiki
+Exec=taggo
+Icon=taggo
+Terminal=false
+Categories=Office;
+StartupWMClass=taggo

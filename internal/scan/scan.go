@@ -144,7 +144,12 @@ func collectPaths(ctx context.Context, opts Options) (collected, error) {
 		}
 		// DirEntry の Info は列挙時の情報から作られるので、ここでファイルは開かれない。
 		info, err := d.Info()
-		if err != nil {
+		if err == nil && d.Type()&fs.ModeSymlink != 0 {
+			// リンクそのものではなく、行き先のファイルの更新日時とサイズを使う。
+			// 保存やウォッチャーで読み直したとき（os.Stat）と同じ値にそろえるため。
+			info, err = os.Stat(path)
+		}
+		if err != nil || info.IsDir() {
 			return nil
 		}
 		c.found = append(c.found, candidate{path: path, info: info})

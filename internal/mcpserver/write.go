@@ -228,14 +228,15 @@ func localFileExists(root, notePath, src string) bool {
 	if unescaped, err := url.PathUnescape(src); err == nil {
 		src = unescaped
 	}
-	var path string
-	switch {
-	case driveRe.MatchString(src):
-		path = src
-	case strings.HasPrefix(src, "/") || strings.HasPrefix(src, `\`):
-		path = filepath.Join(root, filepath.FromSlash(src))
-	default:
-		path = filepath.Join(filepath.Dir(notePath), filepath.FromSlash(src))
+	path := src
+	if !driveRe.MatchString(src) {
+		// Windows で書かれたノートのために、"\" もどの OS でも区切りとして読む。
+		src = strings.ReplaceAll(src, `\`, "/")
+		base := filepath.Dir(notePath)
+		if strings.HasPrefix(src, "/") {
+			base = root
+		}
+		path = filepath.Join(base, filepath.FromSlash(src))
 	}
 	_, err := os.Stat(path)
 	return err == nil

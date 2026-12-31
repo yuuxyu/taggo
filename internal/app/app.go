@@ -38,6 +38,9 @@ const (
 	// EventBeforeClose はウィンドウを閉じようとしていることを伝える。
 	// 画面は書きかけのノートを保存してから、終了（runtime の Quit）を呼び直す。
 	EventBeforeClose = "app:beforeClose"
+	// EventMouseButton は、マウスの戻る（3）・進む（4）のボタンが押されたことを伝える。
+	// WebView がこのボタンを正しく渡さない Linux でだけ送る（mouse_linux.go）。
+	EventMouseButton = "mouse:button"
 )
 
 // App はアプリ全体の状態を持つ。

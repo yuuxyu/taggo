@@ -134,7 +134,8 @@ func TagKey(tag string) string { return strings.ToLower(NormalizeTag(tag)) }
 
 // TagFileName は、タグ tag を表すページのファイル名（"タグ.md"）を返す。
 // Windows のファイル名に使えない文字を含むタグや、予約されたデバイス名と同じタグは、
-// ページにできないので ok に false を返す。
+// ページにできないので ok に false を返す。Linux でも同じ決まりにする。ノートのフォルダを
+// 同期サービスなどで Windows と行き来させても、同じ名前で置けるようにするため。
 func TagFileName(tag string) (name string, ok bool) {
 	t := NormalizeTag(tag)
 	if t == "" || t == "." || t == ".." {

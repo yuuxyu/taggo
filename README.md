@@ -1,6 +1,6 @@
 # taggo
 
-Markdown を使った、タグ管理のローカル Wiki デスクトップアプリです（Windows 専用）。
+Markdown を使った、タグ管理のローカル Wiki デスクトップアプリです（Windows・Linux）。
 Markdown のフォルダを開くと、タグとリンクでたどれる Wiki になります。ノートはそのまま書き込める、見た目の整ったエディタで編集できます。
 
 ![taggo の操作の流れ](docs/images/demo.gif)
@@ -49,6 +49,39 @@ Markdown のフォルダを開くと、タグとリンクでたどれる Wiki �
 - **本文を勝手に書き換えない。** エディタは Markdown を書いたまま保存し、整形し直したりはしません（文書として編集して Markdown へ書き戻す方式にしないのは、保存のたびにノートに意図しない差分が出るためです）。利用者が書いたもの以外でノートに書き込むのは、ページの名前を変えたときに、そのページを指す `[[タグ]]` とリンクを書き換える場合と、Claude Desktop から頼まれて許可された書き込み（[Claude Desktop から使う](#claude-desktop-から使う)）だけです。新しくファイルを作るのは、まだ無いページで「md ファイルを作成する」を押したとき、検索結果の上の「`タグ.md` を作成する」を押したとき、画像を貼り付けたとき、Claude Desktop から頼まれてノートを作るときだけです。ノート以外に書き込むのは、ピン留めを残すフォルダ直下の `.taggo.json` だけです。ファイルを消すのは、ノートの画面の「削除」でページを消すときだけで、そのときもごみ箱へ移します。
 - **フォルダの階層を持たない。** 読むのは開いたフォルダの直下だけです。ファイル名がタグを表すので、同じ名前のノートがフォルダ違いで並ばないようにしています。
 
+## インストール
+
+[リリース](https://github.com/yuuxyu/taggo/releases)から、使う OS のファイルをダウンロードします。
+
+### Windows
+
+Windows 10 以降で動きます。`taggo.exe` を好きな場所に置いて起動します。
+
+### Linux
+
+画面の表示に GTK 3 と WebKitGTK（`webkit2gtk-4.1`）を使います。入っていなければ、先に入れてください（`--mcp` で使うだけのときも要ります）。
+
+| ディストリビューション | コマンド |
+| --- | --- |
+| Arch Linux | `sudo pacman -S webkit2gtk-4.1` |
+| Ubuntu 24.04 以降・Debian 13 以降 | `sudo apt install libwebkit2gtk-4.1-0` |
+| Fedora | `sudo dnf install webkit2gtk4.1` |
+
+`taggo-linux-amd64.tar.gz` を展開し、`taggo` を `PATH` の通った場所に置きます。アプリの一覧に出すには、`taggo.desktop` とアイコンも置きます。
+
+```sh
+tar xzf taggo-linux-amd64.tar.gz
+install -Dm755 taggo/taggo ~/.local/bin/taggo
+install -Dm644 taggo/taggo.desktop ~/.local/share/applications/taggo.desktop
+install -Dm644 taggo/taggo.png ~/.local/share/icons/hicolor/512x512/apps/taggo.png
+```
+
+Windows との違いは次のとおりです。
+
+- 削除したページは、ファイルマネージャーと共通のごみ箱（`~/.local/share/Trash`）へ移します。別のドライブにあるノートも、ここへ移します。
+- ウィンドウのタイトルバーの配色は、デスクトップ環境の設定に従います（taggo の「テーマ」では変わりません）。
+- `Golang.md` と `golang.md` のように、大文字小文字だけが違うファイルを別々に置けます。どちらも同じタグのページとして扱い、リンクと `[[タグ]]` は、書かれたとおりの名前のノートがあればそれを開きます。
+
 ## 使い方
 
 [docs/使い方.md](docs/使い方.md) にまとめています。
@@ -62,7 +95,7 @@ Markdown のフォルダを開くと、タグとリンクでたどれる Wiki �
 ノートのファイル名（拡張子を除く）が、そのままタグを表します。`golang.md` は `golang` タグのページで、そのタグが何を表すのかを書いておく場所になります。
 
 - タグの大文字小文字と、空白の連なりは区別しません（`Golang.md` も `golang` タグのページです）。
-- `/` や `?` など、Windows のファイル名に使えない文字を含むタグには、ページを作れません。
+- `/` や `?` など、Windows のファイル名に使えない文字を含むタグには、ページを作れません。Linux でも同じです（同じフォルダを Windows でも開けるようにするため）。
 
 ### ノートにタグを付ける
 
@@ -175,7 +208,7 @@ https://x.com/xxxx/status/0000000000000000000
 
 ### ユーザ設定
 
-設定は `%APPDATA%\taggo\settings.json` に保存します。
+設定は、Windows では `%APPDATA%\taggo\settings.json`、Linux では `~/.config/taggo/settings.json` に保存します。
 
 - 起動時に開くフォルダ（開かない・前回開いたフォルダ・指定したフォルダ）
 - 一覧の既定の並び順（ツールバーで切り替えた並び順は保存しません）
@@ -192,9 +225,9 @@ Dropbox などの同期フォルダも開けます。ノートを taggo の中�
 
 ### Claude Desktop から使う
 
-`taggo.exe` を MCP サーバーとして Claude Desktop に登録すると、Claude がノートを探して読み、書けます。「`golang` タグのノートをまとめて」「goroutine について書いたノートを探して」「このメモを taggo のノートにして」「このノートに `[[設計]]` を付けて」のように頼めます。
+taggo を MCP サーバーとして Claude Desktop に登録すると、Claude がノートを探して読み、書けます。「`golang` タグのノートをまとめて」「goroutine について書いたノートを探して」「このメモを taggo のノートにして」「このノートに `[[設計]]` を付けて」のように頼めます。
 
-Claude Desktop の「設定 → 開発者 → 設定を編集」で `claude_desktop_config.json` を開き、次を書いてから Claude Desktop を起動し直します（`command` は `taggo.exe` を置いた場所にします）。
+Claude Desktop の「設定 → 開発者 → 設定を編集」で `claude_desktop_config.json` を開き、次を書いてから Claude Desktop を起動し直します（`command` は taggo を置いた場所にします。Linux では `/home/me/.local/bin/taggo` のように、`~` を使わずに書きます）。
 
 ```json
 {
@@ -207,7 +240,7 @@ Claude Desktop の「設定 → 開発者 → 設定を編集」で `claude_desk
 }
 ```
 
-- 読むのは、taggo の設定の「起動時に開くフォルダ」です。「開かない」にしているときは、「前回開いたフォルダ」か「指定したフォルダ」にしてください。別のフォルダを読ませたいときは、`args` を `["--mcp", "--folder", "C:\\Users\\me\\notes"]` のようにします。
+- 読むのは、taggo の設定の「起動時に開くフォルダ」です。「開かない」にしているときは、「前回開いたフォルダ」か「指定したフォルダ」にしてください。別のフォルダを読ませたいときは、`args` を `["--mcp", "--folder", "C:\\Users\\me\\notes"]`（Linux では `"/home/me/notes"`）のようにします。
 - フォルダは、Claude Desktop が taggo を起動したときに読みます。taggo の画面で別のフォルダを開いても、Claude Desktop を起動し直すまでは前のフォルダのままです。
 - taggo の画面を開いていなくても使えます。画面とは別に動き、画面やほかのアプリでの変更も拾います。
 - Claude が使えるのは次のことです。
@@ -221,4 +254,4 @@ Claude Desktop の「設定 → 開発者 → 設定を編集」で `claude_desk
 - Claude に書き込ませたくないときは、`args` を `["--mcp", "--read-only"]` にします。読むツールだけになります。
 - Claude Desktop の「+」のメニューから、「ノートを書く」「タグをまとめる」「まだ無いページを書く」「ノートをつなげる」「最近のノートを振り返る」も選べます。
 - Claude が読んだノートの中身は、Claude Desktop を通じて Anthropic に送られます。渡したくないノートのあるフォルダでは使わないでください。
-- Claude Desktop を開いている間は `taggo.exe` が使われているので、新しい版に置き換えるときは Claude Desktop も終了してください。
+- Claude Desktop を開いている間は taggo が使われているので、新しい版に置き換えるときは Claude Desktop も終了してください。

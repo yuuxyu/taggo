@@ -3,7 +3,6 @@ package app
 import (
 	"errors"
 	"fmt"
-	"io/fs"
 	"os"
 	"path/filepath"
 	"strings"
@@ -12,6 +11,7 @@ import (
 	"github.com/yuuxyu/taggo/internal/folderconf"
 	"github.com/yuuxyu/taggo/internal/meta"
 	"github.com/yuuxyu/taggo/internal/model"
+	"github.com/yuuxyu/taggo/internal/notefile"
 	"github.com/yuuxyu/taggo/internal/store"
 )
 
@@ -155,7 +155,7 @@ func (a *App) RenamePage(path, name string) (*RenameResult, error) {
 	}
 	for _, w := range rewrites {
 		dest := w.path
-		if strings.EqualFold(dest, t.oldPath) {
+		if notefile.SamePath(dest, t.oldPath) {
 			dest = t.newPath
 		}
 		if err := atomicfile.Replace(dest, w.data); err != nil {
@@ -175,7 +175,7 @@ func (a *App) RenamePage(path, name string) (*RenameResult, error) {
 		rewritten[w.path] = true
 	}
 	for _, n := range notes {
-		if strings.EqualFold(n.path, t.oldPath) {
+		if notefile.SamePath(n.path, t.oldPath) {
 			continue
 		}
 		if rewritten[n.path] {
@@ -219,19 +219,15 @@ func (a *App) resolveRename(path, name string) (renameTarget, error) {
 	}
 
 	root := a.store.Root()
-	// 同じ名前のページが既にあれば断る。.md と .markdown は同じページとして扱うので両方を見る。
-	// 大文字小文字だけを変えるときは、見つかるのは名前を変えるページ自身なので構わない。
-	for _, e := range []string{".md", ".markdown"} {
-		other := filepath.Join(root, to+e)
-		if strings.EqualFold(other, entry.Path) {
-			continue
-		}
-		_, err := os.Lstat(other)
-		if err == nil {
-			return renameTarget{}, fmt.Errorf("「%s」は既にあります", filepath.Base(other))
-		}
-		if !errors.Is(err, fs.ErrNotExist) {
-			return renameTarget{}, err
+	// 同じ名前のページが既にあれば断る。大文字小文字だけを変えるときは、見つかるのが
+	// 名前を変えるページ自身だけなら構わない。
+	same, err := notefile.SamePage(root, to)
+	if err != nil {
+		return renameTarget{}, err
+	}
+	for _, d := range same {
+		if !notefile.SamePath(filepath.Join(root, d.Name()), entry.Path) {
+			return renameTarget{}, fmt.Errorf("「%s」は既にあります", d.Name())
 		}
 	}
 	return renameTarget{
@@ -249,9 +245,15 @@ func (a *App) renameRefs(t renameTarget, notePath string) meta.RenameRefs {
 	return meta.RenameRefs{
 		OldName: t.from,
 		NewName: t.to,
-		Self:    strings.EqualFold(notePath, t.oldPath),
+		Self:    notefile.SamePath(notePath, t.oldPath),
 		LinksTo: func(link string) bool {
-			return store.SameNote(a.store.LinkPath(link, notePath), t.oldPath)
+			target := a.store.LinkPath(link, notePath)
+			if !store.SameNote(target, t.oldPath) {
+				return false
+			}
+			// 大文字小文字か拡張子だけが違うノートが並んでいて、そちらを指しているリンクは書き換えない。
+			found := a.store.FindNote(target)
+			return found == "" || notefile.SamePath(found, t.oldPath)
 		},
 	}
 }

@@ -40,7 +40,7 @@ export type StartupMode = "none" | "last" | "fixed";
 export type Theme = "system" | "light" | "dark";
 
 /**
- * アプリの設定（%APPDATA%\taggo\settings.json）。
+ * アプリの設定（Windows は %APPDATA%、Linux は ~/.config の下の taggo/settings.json）。
  * 生成された型は値を string のまま持つので、取りうる値に絞った形で扱う。
  */
 export interface Settings {
@@ -124,6 +124,8 @@ export const Events = {
   entryRenamed: "entry:renamed",
   /** ウィンドウを閉じようとしている。書きかけのノートを保存してから quit を呼ぶ。 */
   beforeClose: "app:beforeClose",
+  /** マウスの戻る・進むのボタンが押された（Linux だけ。mouseButtons.ts で受ける）。 */
+  mouseButton: "mouse:button",
 } as const;
 
 /**

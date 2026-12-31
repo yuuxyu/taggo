@@ -115,7 +115,7 @@ export function useRelatedPages(entry: Entry): Related | null {
 
 /**
  * 行き先がまだ無いリンクを、本文のリンクと突き合わせられる形で集める。
- * 大文字小文字は、Windows に合わせて区別しない。
+ * 大文字小文字は、タグと同じく区別しない。
  */
 export function missingLinksOf(related: Related | null): ReadonlySet<string> {
   return new Set((related?.missingLinks ?? []).map((link) => link.toLowerCase()));

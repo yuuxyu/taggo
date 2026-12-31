@@ -44,6 +44,7 @@ taggo.exe（画面） ──── 同じフォルダ ────┘  ウォッ
 - **Wails のパッケージの初期化は MCP でも走ります。** リリースと同じ形（GUI サブシステム、ビルドタグ `desktop,production`）でビルドした `taggo.exe --mcp` を Node から起動し、初期化からツールの呼び出し、stdin を閉じたときの終了まで動くことを確かめました。
 - **Claude Desktop を開いている間は、`taggo.exe` が使用中になります。** 新しい版の exe で置き換えるときは、Claude Desktop も終了してもらいます（README の更新手順に書く）。
 - タスクマネージャーには `taggo.exe` が 2 つ並びます（画面と MCP サーバー）。
+- Linux でも同じ形で、`taggo --mcp` で動きます。画面と同じ実行ファイルなので、画面を出さなくても WebKitGTK のライブラリは要ります。ディスプレイにはつながないので、`DISPLAY` や `WAYLAND_DISPLAY` が無い環境でも動きます。
 
 ### 対象のフォルダ
 

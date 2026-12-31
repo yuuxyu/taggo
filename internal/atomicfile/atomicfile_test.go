@@ -5,8 +5,10 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
+	"unicode/utf8"
 )
 
 func writeTemp(t *testing.T, content string) string {
@@ -49,48 +51,6 @@ func TestReplaceWhileOpenShared(t *testing.T) {
 	}
 }
 
-// ほかのプロセス（同期サービスなど）が一瞬だけ使っているときは、待ってやり直して通ること。
-func TestReplaceRetriesWhileInUse(t *testing.T) {
-	path := writeTemp(t, "old")
-	// os.Open は名前の変更を許さずに開くので、ほかのアプリが使用中の状態を再現できる。
-	f, err := os.Open(path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	time.AfterFunc(300*time.Millisecond, func() { f.Close() })
-
-	if err := Replace(path, []byte("new")); err != nil {
-		t.Fatalf("使用中が終わったあとも失敗した: %v", err)
-	}
-	if got := readString(t, path); got != "new" {
-		t.Fatalf("中身が違う: %q", got)
-	}
-}
-
-// 使われ続けているときは、待っても置き換えられなかったと分かるエラーを返し、元の中身を残すこと。
-func TestReplaceGivesUpWhenStillInUse(t *testing.T) {
-	path := writeTemp(t, "old")
-	f, err := os.Open(path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer f.Close()
-
-	err = Replace(path, []byte("new"))
-	if !errors.Is(err, ErrInUse) {
-		t.Fatalf("ErrInUse になるはずが: %v", err)
-	}
-	f.Close()
-	if got := readString(t, path); got != "old" {
-		t.Fatalf("元の中身が残っていない: %q", got)
-	}
-	// 一時ファイルを残さない。
-	entries, _ := os.ReadDir(filepath.Dir(path))
-	if len(entries) != 1 {
-		t.Fatalf("一時ファイルが残った: %d 件", len(entries))
-	}
-}
-
 // 無いファイルは、os.ReadFile と同じく fs.ErrNotExist で分かること。
 func TestReadFileNotExist(t *testing.T) {
 	_, err := ReadFile(filepath.Join(t.TempDir(), "無い.md"))
@@ -111,8 +71,7 @@ func TestCreateNew(t *testing.T) {
 		t.Fatalf("中身が違う: %q, %v", got, err)
 	}
 
-	// 大文字小文字だけが違う名前も、同じファイルとして断る（Windows の決まり）。
-	err := CreateNew(filepath.Join(dir, "A.md"), []byte("# 上書き\n"))
+	err := CreateNew(path, []byte("# 上書き\n"))
 	if !errors.Is(err, fs.ErrExist) {
 		t.Fatalf("既にあるファイルで fs.ErrExist にならない: %v", err)
 	}
@@ -126,5 +85,29 @@ func TestCreateNew(t *testing.T) {
 	}
 	if len(entries) != 1 {
 		t.Fatalf("一時ファイルが残っている: %v", entries)
+	}
+}
+
+// 名前の長いノートでも、一時ファイルの名前が長さの上限を超えずに保存できること。
+// 一時ファイルの名前は、文字の途中で切らないこと。
+func TestReplaceLongName(t *testing.T) {
+	name := strings.Repeat("長", 84) + ".md" // UTF-8 で 255 バイト
+	path := filepath.Join(t.TempDir(), name)
+	if err := os.WriteFile(path, []byte("old"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := Replace(path, []byte("new")); err != nil {
+		t.Fatalf("名前の長いファイルを置き換えられない: %v", err)
+	}
+	if got := readString(t, path); got != "new" {
+		t.Fatalf("中身が違う: %q", got)
+	}
+
+	prefix := tempPrefix(path)
+	if !utf8.ValidString(prefix) {
+		t.Fatalf("文字の途中で切れている: %q", prefix)
+	}
+	if !IsTemp(prefix + "123") {
+		t.Fatalf("一時ファイルと見分けられない: %q", prefix)
 	}
 }

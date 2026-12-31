@@ -2,7 +2,7 @@
 // （.taggo.json）を読み書きする。
 //
 // 持つのは、一覧の先頭にピン留めしたノートだけ。ピン留めはそのフォルダの Wiki を
-// どう見せるかの情報なので、アプリの設定（%APPDATA%）ではなくノートと同じフォルダに置き、
+// どう見せるかの情報なので、アプリの設定（internal/settings）ではなくノートと同じフォルダに置き、
 // ノートと一緒に同期・バックアップされるようにする。
 //
 // ファイルは利用者が手で直してもよい。taggo が知らない項目があっても、
@@ -116,7 +116,7 @@ func cleanNames(names []string) []string {
 }
 
 // IsConfigFile は、path が root の設定ファイルかを判定する。
-// Windows に合わせて、パスの大文字小文字は区別しない。
+// パスの大文字小文字は区別しない（Windows のファイルシステムに合わせる）。
 func IsConfigFile(root, path string) bool {
 	return strings.EqualFold(filepath.Clean(path), filepath.Clean(Path(root)))
 }

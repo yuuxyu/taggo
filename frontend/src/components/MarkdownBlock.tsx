@@ -172,7 +172,7 @@ export function MarkdownBlock({
               );
             }
             // 外部リンクは OS の既定のブラウザで開く。
-            // target="_blank" に任せると WebView2 が自前のウィンドウを開いてしまう。
+            // target="_blank" に任せると WebView が自前のウィンドウを開いてしまう。
             const external = href !== undefined && EXTERNAL_LINK_RE.test(href);
             return (
               <a

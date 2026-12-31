@@ -2,6 +2,7 @@ import React from "react";
 import { createRoot } from "react-dom/client";
 import App from "./App";
 import { DEFAULT_SETTINGS, getSettings, type Settings } from "./api/taggo";
+import { forwardMouseButtons } from "./mouseButtons";
 import { applyTheme } from "./theme";
 import "./styles/global.css";
 
@@ -22,6 +23,7 @@ async function loadSettings(): Promise<Settings> {
 
 // 設定が届くまでの間も配色が決まっているよう、まず OS に合わせておく。
 applyTheme("system");
+forwardMouseButtons();
 
 // 起動時の並び順やテーマで描き直さずに済むよう、設定を読んでから描く。
 void loadSettings().then((settings) => {

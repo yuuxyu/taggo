@@ -1,5 +1,6 @@
 // Package settings は、アプリの好み（起動時に開くフォルダ、並び順など）を
-// %APPDATA%\taggo\settings.json へ読み書きする。
+// 設定ファイル（Windows は %APPDATA%\taggo\settings.json、Linux は
+// ~/.config/taggo/settings.json）へ読み書きする。
 //
 // ここに置くのは「消えても初期状態へ戻るだけ」のものに限る。ノートのタグや
 // 走査結果のように、ノートから導けるものやノートの中身の写しは決して保存しない。
@@ -153,7 +154,8 @@ func validTheme(t Theme) bool {
 	return false
 }
 
-// DefaultPath は設定ファイルの置き場所（%APPDATA%\taggo\settings.json）を返す。
+// DefaultPath は設定ファイルの置き場所を返す。Windows は %APPDATA%、
+// Linux は $XDG_CONFIG_HOME（既定は ~/.config）の下の taggo/settings.json。
 func DefaultPath() (string, error) {
 	dir, err := os.UserConfigDir()
 	if err != nil {

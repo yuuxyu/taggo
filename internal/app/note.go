@@ -125,6 +125,17 @@ func (a *App) preparePage(path string) (string, bool, error) {
 	case !errors.Is(err, fs.ErrNotExist):
 		return "", false, err
 	}
+	// 大文字小文字か拡張子だけが違うファイルがあれば、それが同じページなので新しく作らない。
+	title := strings.TrimSuffix(filepath.Base(path), filepath.Ext(path))
+	same, err := notefile.SamePage(filepath.Dir(path), title)
+	if err != nil {
+		return "", false, err
+	}
+	for _, d := range same {
+		if !d.IsDir() {
+			return filepath.Join(filepath.Dir(path), d.Name()), false, nil
+		}
+	}
 
 	// O_EXCL で、確かめてから作るまでの間に現れたファイルを上書きしない。
 	f, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o644)
@@ -136,7 +147,6 @@ func (a *App) preparePage(path string) (string, bool, error) {
 	}
 	// 一覧でリンクと同じ名前に見えるよう、ファイル名を見出しにしておく。
 	// 見出しの後ろに空行を入れておき、編集画面ではその下から本文を書き始められるようにする。
-	title := strings.TrimSuffix(filepath.Base(path), filepath.Ext(path))
 	if _, err := fmt.Fprintf(f, "# %s\n\n", title); err != nil {
 		f.Close()
 		return "", false, fmt.Errorf("ノートを書き込めませんでした: %w", err)

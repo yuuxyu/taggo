@@ -12,7 +12,6 @@ import (
 	"github.com/wailsapp/wails/v2"
 	"github.com/wailsapp/wails/v2/pkg/options"
 	"github.com/wailsapp/wails/v2/pkg/options/assetserver"
-	"github.com/wailsapp/wails/v2/pkg/options/windows"
 	"github.com/yuuxyu/taggo/internal/app"
 	"github.com/yuuxyu/taggo/internal/mcpserver"
 	"github.com/yuuxyu/taggo/internal/settings"
@@ -51,7 +50,7 @@ func main() {
 		log.Fatalf("アプリの初期化に失敗しました: %v", err)
 	}
 
-	err = wails.Run(&options.App{
+	opts := &options.App{
 		Title:     "taggo",
 		Width:     1280,
 		Height:    860,
@@ -63,9 +62,6 @@ func main() {
 			Handler: app.NewAssetHandler(a),
 		},
 		BackgroundColour: backgroundColour(cfg.Get().Theme),
-		Windows: &windows.Options{
-			Theme: windowTheme(cfg.Get().Theme),
-		},
 		OnStartup: func(ctx context.Context) {
 			a.Startup(ctx)
 			a.OpenStartupFolder(*folder)
@@ -76,21 +72,11 @@ func main() {
 		Bind: []any{
 			a,
 		},
-	})
-	if err != nil {
+	}
+	setPlatformOptions(opts, cfg.Get().Theme)
+	if err := wails.Run(opts); err != nil {
 		log.Fatalf("アプリの起動に失敗しました: %v", err)
 	}
-}
-
-// windowTheme は、設定のテーマに合わせたタイトルバーの配色を返す。
-func windowTheme(theme settings.Theme) windows.Theme {
-	switch theme {
-	case settings.ThemeLight:
-		return windows.Light
-	case settings.ThemeDark:
-		return windows.Dark
-	}
-	return windows.SystemDefault
 }
 
 // backgroundColour は、画面を描くまでの間に見えるウィンドウの地の色を返す。

@@ -13,11 +13,12 @@ func tagPageKey(e *model.Entry) string {
 }
 
 // FindNote は、path のノートを読み込んでいれば、その実際のパスを返す。無ければ空を返す。
-// パスの大文字小文字と、.md と .markdown の違いは区別しない。
+// パスの大文字小文字と、.md と .markdown の違いは区別しない。それだけが違うノートが
+// 並んでいるときは、path と同じ名前のものを優先する。
 func (s *Store) FindNote(path string) string {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
-	return pickOne(s.notePaths[noteKey(path)])
+	return pickPath(s.notePaths[noteKey(path)], path)
 }
 
 // TagPagePath は、タグ tag を表すページ（ファイル名がそのタグのノート）のパスを返す。
@@ -29,7 +30,7 @@ func (s *Store) TagPagePath(tag string) string {
 	}
 	s.mu.RLock()
 	defer s.mu.RUnlock()
-	return pickOne(s.tagPages[key])
+	return pickTagPage(s.tagPages[key], tag)
 }
 
 // SameNote は、a と b が同じノートを指しているかを判定する。

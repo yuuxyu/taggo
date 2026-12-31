@@ -57,7 +57,7 @@ function Frame({ url, className, children }: { url: string; className: string; c
       rel="noreferrer"
       className={`not-prose my-2 flex overflow-hidden rounded-lg border border-line bg-surface text-ink no-underline transition hover:border-line-strong hover:bg-sunken focus-visible:ring-3 focus-visible:ring-accent-soft focus-visible:outline-hidden ${className}`}
       onClick={(e) => {
-        // target="_blank" に任せると WebView2 が自前のウィンドウを開いてしまう。
+        // target="_blank" に任せると WebView が自前のウィンドウを開いてしまう。
         e.preventDefault();
         BrowserOpenURL(url);
       }}

@@ -14,7 +14,7 @@ func (s *Store) SetPins(paths []string) {
 }
 
 // pinOrder は、ピン留めしたノートの小文字のパスから、ピン留めした順番を引く対応を返す。
-// パスの大文字小文字は、Windows に合わせて区別しない。
+// ページはタグと同じく大文字小文字を区別しないので、パスの大文字小文字も区別しない。
 func (s *Store) pinOrder() map[string]int {
 	s.mu.RLock()
 	defer s.mu.RUnlock()

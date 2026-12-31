@@ -1,8 +1,8 @@
 /**
  * 設定画面。ツールバーの歯車ボタンから開く。
  *
- * 設定は %APPDATA%\taggo\settings.json に保存する。持つのは「消えても初期状態へ戻るだけ」の
- * アプリの好みに限り、ノートのデータは持たない。保存先は画面の下端に見せておく。
+ * 設定は taggo/settings.json（Windows は %APPDATA%、Linux は ~/.config の下）に保存する。
+ * 持つのは「消えても初期状態へ戻るだけ」のアプリの好みに限り、ノートのデータは持たない。保存先は画面の下端に見せておく。
  */
 
 import { useEffect, useState, type ReactNode } from "react";

@@ -46,6 +46,7 @@ import { Toolbar } from "./components/Toolbar";
 import { flushAllEditors, requestEditorFocus } from "./editor/NoteEditor";
 import { useLibrary } from "./hooks/useLibrary";
 import { useNavHistory } from "./hooks/useNavHistory";
+import { findByPath } from "./notePath";
 import { applyTheme } from "./theme";
 
 /**
@@ -204,9 +205,7 @@ export default function App({ initialSettings }: Props) {
    */
   const openEntry = useCallback(
     (entry: Entry) => {
-      // パスの大文字小文字は、Windows に合わせて区別しない。
-      const wanted = entry.path.toLowerCase();
-      const page = entries.find((e) => e.path.toLowerCase() === wanted) ?? entry;
+      const page = findByPath(entries, entry.path) ?? entry;
       setVisited((prev) => new Map(prev).set(page.path, page));
       pushNote(page.path, page.title);
     },
@@ -219,9 +218,7 @@ export default function App({ initialSettings }: Props) {
    */
   const openPath = useCallback(
     async (path: string): Promise<boolean> => {
-      // パスの大文字小文字は、Windows に合わせて区別しない。
-      const wanted = path.toLowerCase();
-      const inList = entries.find((e) => e.path.toLowerCase() === wanted);
+      const inList = findByPath(entries, path);
       if (inList) {
         openEntry(inList);
         return true;
@@ -376,7 +373,7 @@ export default function App({ initialSettings }: Props) {
         const page = result.entry;
         if (!page) return;
         if (result.created) requestEditorFocus(page.path);
-        if (detailPath?.toLowerCase() !== page.path.toLowerCase()) openEntry(page);
+        if (detailPath !== page.path) openEntry(page);
         if (!result.created) notify("info", `「${page.name}」は既にあるため、そのページを開きました。`);
       } catch (err) {
         notify("error", String(err));

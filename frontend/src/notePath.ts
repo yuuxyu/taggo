@@ -13,9 +13,27 @@ function splitPath(path: string): string[] {
   return path.split(/[\\/]/);
 }
 
+/**
+ * ファイルシステム上の絶対パスの区切り文字。
+ * Linux のファイル名には "\" も使えるので、含まれているかではなく先頭で見分ける。
+ */
+function separatorOf(path: string): "/" | "\\" {
+  return path.startsWith("/") ? "/" : "\\";
+}
+
+/**
+ * パスが一致する項目を探す。無ければ、大文字小文字だけが違うものを返す（ページはタグと同じく
+ * 大文字小文字を区別しない）。Linux では、それだけが違うノートが別々に並びうるので、
+ * 書かれたとおりのものを優先する。
+ */
+export function findByPath<T extends { path: string }>(items: readonly T[], path: string): T | undefined {
+  const lower = path.toLowerCase();
+  return items.find((item) => item.path === path) ?? items.find((item) => item.path.toLowerCase() === lower);
+}
+
 /** パスから親フォルダを取り出す。 */
 function dirOf(path: string): string {
-  const i = Math.max(path.lastIndexOf("/"), path.lastIndexOf("\\"));
+  const i = path.lastIndexOf(separatorOf(path));
   return i < 0 ? "" : path.slice(0, i);
 }
 
@@ -54,10 +72,10 @@ export function resolveLocalPath(target: string, entry: NoteLocation): string | 
     // 壊れたエスケープはそのままのパスとして扱う。
   }
 
-  const sep = entry.path.includes("\\") ? "\\" : "/";
+  const sep = separatorOf(entry.path);
   const base = driveLetter
     ? []
-    : splitPath(/^[\\/]/.test(decoded) ? rootOf(entry) : dirOf(entry.path));
+    : (/^[\\/]/.test(decoded) ? rootOf(entry) : dirOf(entry.path)).split(sep);
 
   const segments = [...base];
   for (const part of splitPath(decoded)) {

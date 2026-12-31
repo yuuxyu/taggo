@@ -105,14 +105,15 @@ func (s *Store) Related(entry *model.Entry) Related {
 		_, named := model.TagFileName(tag)
 		sources = append(sources, tagGroupSource{
 			tag:     tag,
-			page:    pickOne(s.tagPages[model.TagKey(tag)]),
+			page:    pickTagPage(s.tagPages[model.TagKey(tag)], tag),
 			named:   named,
 			members: sortedPaths(s.tagged[strings.ToLower(tag)]),
 		})
 	}
 	destinations := make([]string, len(entry.Links))
 	for i, link := range entry.Links {
-		destinations[i] = pickOne(s.notePaths[linkTarget(link, entry.Path, s.root)])
+		path := linkPath(link, entry.Path, s.root)
+		destinations[i] = pickPath(s.notePaths[noteKey(path)], path)
 	}
 	s.mu.RUnlock()
 
@@ -243,16 +244,19 @@ func (s *Store) linkGroup(entry *model.Entry, destinations []string, shown map[s
 //
 // リンク元のあるフォルダを基準に絶対パスへ直す。"/" 始まりは開いている
 // フォルダが基準。キーでは Markdown の拡張子を落として .md と .markdown の
-// 違いを吸収し、小文字へ揃える（Windows はパスの大文字小文字を区別しない）。
+// 違いを吸収し、小文字へ揃える（ページはタグと同じく大文字小文字を区別しない）。
 func linkTarget(link, fromPath, root string) string {
 	return noteKey(linkPath(link, fromPath, root))
 }
 
 // linkPath はリンク 1 件の行き先を、ファイルシステム上のパスへ直す。
 // リンク元のあるフォルダが基準で、"/" 始まりは開いているフォルダが基準。
+//
+// Windows で書かれたノートを Linux で開いてもたどれるよう、"\" もどの OS でも区切りとして読む。
 func linkPath(link, fromPath, root string) string {
+	link = strings.ReplaceAll(link, `\`, "/")
 	base := filepath.Dir(fromPath)
-	if strings.HasPrefix(link, "/") || strings.HasPrefix(link, `\`) {
+	if strings.HasPrefix(link, "/") {
 		base = root
 	}
 	return filepath.Join(base, filepath.FromSlash(link))
@@ -319,6 +323,32 @@ func pickOne(candidates map[string]struct{}) string {
 		if best == "" || path < best {
 			best = path
 		}
+	}
+	return best
+}
+
+// pickPath は候補から 1 つ選ぶ。path がそのまま候補にあればそれを、無ければ pickOne の順で選ぶ。
+// Linux では、大文字小文字だけが違うノートが並びうるため。
+// 呼び出し元が s.mu を握っていること。
+func pickPath(candidates map[string]struct{}, path string) string {
+	if _, ok := candidates[path]; ok {
+		return path
+	}
+	return pickOne(candidates)
+}
+
+// pickTagPage は、タグ tag のページの候補から 1 つ選ぶ。ファイル名が tag と同じ表記のものを優先する。
+// 呼び出し元が s.mu を握っていること。
+func pickTagPage(candidates map[string]struct{}, tag string) string {
+	name := model.NormalizeTag(tag)
+	best := ""
+	for path := range candidates {
+		if model.PageTag(path) == name && (best == "" || path < best) {
+			best = path
+		}
+	}
+	if best == "" {
+		return pickOne(candidates)
 	}
 	return best
 }

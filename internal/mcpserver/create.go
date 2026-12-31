@@ -5,11 +5,9 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
-	"os"
 	"path/filepath"
 	"regexp"
 	"strings"
-	"unicode/utf16"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 	"github.com/yuuxyu/taggo/internal/atomicfile"
@@ -17,9 +15,6 @@ import (
 	"github.com/yuuxyu/taggo/internal/model"
 	"github.com/yuuxyu/taggo/internal/notefile"
 )
-
-// maxNameUnits は、Windows のファイル名 1 つの長さの上限（UTF-16 で数える）。
-const maxNameUnits = 255
 
 // h1Re は見出し 1（# 見出し）。捕まえるのは見出しの文字。
 var h1Re = regexp.MustCompile(`^#[ \t]+(.+?)[ \t]*#*[ \t]*$`)
@@ -49,12 +44,16 @@ func (t *tools) createNote(ctx context.Context, _ *mcp.CallToolRequest, in creat
 		return nil, writeResult{}, fmt.Errorf("「%s」はファイル名にできません。< > : \" / \\ | ? * と制御文字、末尾の「.」、"+
 			"CON や NUL などの名前は使えません", in.Title)
 	}
-	if len(utf16.Encode([]rune(name))) > maxNameUnits {
-		return nil, writeResult{}, fmt.Errorf("title が長すぎて、ファイル名にできません（%d 文字ほどまで）", maxNameUnits-3)
+	if notefile.NameTooLong(name) {
+		return nil, writeResult{}, fmt.Errorf("title が長すぎて、ファイル名にできません（%s）", notefile.NameLimit)
 	}
 	title := strings.TrimSuffix(name, ".md")
 	path := filepath.Join(root, name)
-	if existing := t.existingPage(path, title); existing != "" {
+	existing, err := t.existingPage(path, title)
+	if err != nil {
+		return nil, writeResult{}, err
+	}
+	if existing != "" {
 		return nil, writeResult{}, errExists(existing)
 	}
 
@@ -117,21 +116,24 @@ func (t *tools) createNote(ctx context.Context, _ *mcp.CallToolRequest, in creat
 
 // existingPage は、path（タグ title のページ）と同じページが既にあれば、そのファイル名を返す。
 // 大文字小文字と .md / .markdown の違いは区別しない。走査の上限で読んでいないファイルも確かめる。
-func (t *tools) existingPage(path, title string) string {
+func (t *tools) existingPage(path, title string) (string, error) {
 	s := t.lib.store
 	if found := s.FindNote(path); found != "" {
-		return filepath.Base(found)
+		return filepath.Base(found), nil
 	}
 	if found := s.TagPagePath(title); found != "" {
-		return filepath.Base(found)
+		return filepath.Base(found), nil
 	}
-	for _, ext := range []string{".md", ".markdown"} {
-		candidate := filepath.Join(filepath.Dir(path), title+ext)
-		if info, err := os.Stat(candidate); err == nil && !info.IsDir() {
-			return filepath.Base(candidate)
+	same, err := notefile.SamePage(filepath.Dir(path), title)
+	if err != nil {
+		return "", err
+	}
+	for _, d := range same {
+		if !d.IsDir() {
+			return d.Name(), nil
 		}
 	}
-	return ""
+	return "", nil
 }
 
 // errExists は、同じ名前のノートが既にあるときのエラー。
