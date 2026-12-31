@@ -325,7 +325,6 @@ export namespace store {
 	    tag?: string;
 	    page?: RelatedPage;
 	    pages: RelatedPage[];
-	    more: number;
 	
 	    static createFrom(source: any = {}) {
 	        return new RelatedGroup(source);
@@ -336,7 +335,6 @@ export namespace store {
 	        this.tag = source["tag"];
 	        this.page = this.convertValues(source["page"], RelatedPage);
 	        this.pages = this.convertValues(source["pages"], RelatedPage);
-	        this.more = source["more"];
 	    }
 	
 		convertValues(a: any, classs: any, asMap: boolean = false): any {

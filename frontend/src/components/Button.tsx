@@ -24,6 +24,13 @@ const VARIANTS: Record<ButtonVariant, string> = {
   hudGhost: "border-transparent text-white hover:enabled:bg-white/15",
 };
 
+/**
+ * アイコンだけのボタンの className。場所を取らないよう幅を詰める代わりに、クリックの効く範囲を
+ * 見た目より上下に広げて、押しにくくならないようにする。
+ */
+export const ICON_BUTTON =
+  "relative h-8 w-7 justify-center px-0! after:absolute after:inset-x-0 after:-inset-y-1.5 after:content-['']";
+
 interface Props extends ButtonHTMLAttributes<HTMLButtonElement> {
   variant?: ButtonVariant;
 }

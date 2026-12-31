@@ -71,7 +71,7 @@ export default function App({ initialSettings }: Props) {
     navId,
     go: goHistory,
     pushNote,
-    pushSearch,
+    pushAllNotes,
     replaceSearch,
     backToList,
     remove: removeFromHistory,
@@ -94,6 +94,8 @@ export default function App({ initialSettings }: Props) {
   const [focusSignal, setFocusSignal] = useState(0);
   // 検索バーへフォーカスを移し、検索語をすべて選ぶための合図（Ctrl + L）。
   const [selectSignal, setSelectSignal] = useState(0);
+  // 一覧を先頭までスクロールするための合図。
+  const [topSignal, setTopSignal] = useState(0);
   // ノートの画面で Ctrl + L を押して一覧へ戻るところか。戻った一覧で検索語を選ぶ。
   const selectOnList = useRef(false);
 
@@ -235,6 +237,13 @@ export default function App({ initialSettings }: Props) {
 
   const focusSearchBar = useCallback(() => setFocusSignal((n) => n + 1), []);
 
+  // すべてのノートの一覧へ移る。既にその一覧にいるときも、先頭まで戻す。
+  const goHome = useCallback(() => {
+    pushAllNotes();
+    setTopSignal((n) => n + 1);
+    focusSearchBar();
+  }, [pushAllNotes, focusSearchBar]);
+
   const closeSettings = useCallback(() => {
     setSettingsOpen(false);
     focusSearchBar();
@@ -254,11 +263,6 @@ export default function App({ initialSettings }: Props) {
     },
     [settings, setSort, reload, closeSettings, notify],
   );
-
-  // タグバッジのクリックで、そのタグで検索し直す。タグの名前と一致するので、
-  // そのタグのページが先頭に、タグを付けたノートがその後ろに並ぶ。
-  // 新しい一覧として履歴に積むので、「戻る」でクリックした画面へ戻れる。
-  const handleTagClick = useCallback((tag: string) => pushSearch(tag), [pushSearch]);
 
   // 検索バーへの入力は、今の一覧の検索語を書き換える（1 文字ごとに履歴を積まない）。
   const handleQueryChange = useCallback(
@@ -350,7 +354,7 @@ export default function App({ initialSettings }: Props) {
     [notify, openPath, openEntry],
   );
 
-  // 本文の [[タグ]] や、関連ページのタグのページをたどる。
+  // 本文の [[タグ]] と、関連ページの見出しのタグから、そのタグのページを開く。
   // ページがあればそれを、無ければ「まだ無いページ」として開く。
   const handleFollowTag = useCallback(
     async (tag: string) => {
@@ -496,11 +500,13 @@ export default function App({ initialSettings }: Props) {
 
   return (
     <div className="flex h-full flex-col bg-canvas text-sm">
-      <header className="sticky top-0 z-10 flex flex-col gap-2.5 border-b border-line bg-canvas px-4.5 pt-3.5 pb-3">
+      {/* 戻る・進む・履歴のボタンがノートの画面と同じ位置に来るよう、左と上の余白をノートの画面の
+          ヘッダー（DetailPanel）にそろえる。検索バーの高さもボタンに合わせてある。 */}
+      <header className="sticky top-0 z-10 flex flex-col gap-2.5 border-b border-line bg-canvas px-4.5 pt-1.5 pb-3">
         <div className="flex items-center gap-2">
           {/* 履歴の一覧が検索バーの下に隠れないよう、検索バーより手前に重ねる。 */}
           <div className="relative z-30">
-            <HistoryNav items={history.items} index={historyIndex} onGo={goHistory} />
+            <HistoryNav items={history.items} index={historyIndex} onGo={goHistory} onHome={goHome} />
           </div>
           <div className="min-w-0 flex-1">
             <SearchBar
@@ -527,8 +533,15 @@ export default function App({ initialSettings }: Props) {
         />
       </header>
 
+      {/* ノートの画面は一覧に重なるので、開いている間の知らせはその手前に、フッターを避けて出す。 */}
       {library.notices.length > 0 && (
-        <ul className="m-0 flex list-none flex-col gap-1.5 px-4.5 pt-2.5">
+        <ul
+          className={`m-0 flex list-none flex-col gap-1.5 ${
+            detailEntry
+              ? "fixed inset-x-0 bottom-12 z-[105] mx-auto w-fit max-w-[min(100%-2.5rem,48rem)] p-0 *:shadow-pop"
+              : "px-4.5 pt-2.5"
+          }`}
+        >
           {library.notices.map((notice) => (
             <li
               key={notice.id}
@@ -606,10 +619,10 @@ export default function App({ initialSettings }: Props) {
                 head={library.head}
                 pins={library.pins}
                 onOpen={openEntry}
-                onTagClick={handleTagClick}
                 onTogglePin={handleTogglePin}
                 keyboardNav={detailEntry === null}
                 onExitTop={focusSearchBar}
+                topSignal={topSignal}
               />
             </div>
             {/* 絞り込んでいるときは、読み込んでいない分が結果に入っていないことを
@@ -632,7 +645,7 @@ export default function App({ initialSettings }: Props) {
         <DetailPanel
           entry={detailEntry}
           onClose={backToList}
-          onTagClick={handleTagClick}
+          onHome={goHome}
           onFollowLink={(link, path) => void handleFollowLink(detailEntry.path, link, path)}
           onFollowTag={(tag) => void handleFollowTag(tag)}
           onCreatePage={handleCreatePage}

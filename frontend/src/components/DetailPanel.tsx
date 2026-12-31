@@ -2,11 +2,11 @@
  * カードをクリックしたときに開く、ノートの画面。本文は常に編集できる（NoteEditor）。
  *
  * 要件どおり画面遷移はせず、同じ画面にオーバーレイとして重ねる。
- * ウィンドウ全体を使って本文を優先するレイアウトにしている。ヘッダーとタグは、
- * マウスを動かした間だけ本文の上に一時的にオーバーレイ表示し、動きが止まれば
- * しばらくして消える。
+ * ウィンドウ全体を使い、上からヘッダー、目次と本文、フッターを積む。スクロールするのは
+ * 目次と本文だけで、ヘッダーとフッターはいつも同じ場所に出しておく。
  *
- * ヘッダーのタグ（本文の [[タグ]]）はバッジで表示するだけで、付け外しは本文を書き換えて行う。
+ * タグは本文の [[タグ]] と関連ページの見出しに出るので、ヘッダーには並べない。
+ * 付け外しは本文を書き換えて行う。
  *
  * ヘッダーの「ピン留め」で、このノートを一覧の先頭にピン留めする。
  * 「名前を変更」で、ファイル名と、このページを指す [[タグ]] とリンクをまとめて書き換える。
@@ -17,11 +17,15 @@
  * 作ると、そのまま本文を書き始められる。
  *
  * ヘッダー左端の「戻る／進む」で、リンクをたどる前のノートや、開く前の一覧へ戻れる。
- * ノートの画面を閉じるボタンは置かず、一覧へは「戻る」か Esc で戻る。
+ * その右の家のボタンで、すべてのノートの一覧へ移れる。
+ * ノートの画面を閉じるボタンは置かず、開く前の一覧へは「戻る」か Esc で戻る。
  * 履歴そのものと、Alt + 左右・Ctrl + [ / ]・マウスの戻る／進むボタンは App が受け持つ。
  *
  * 本文の末尾で Ctrl + N を押すと、本文の下の関連ページのカードへフォーカスを移す。
  * 関連ページの先頭のカードで Ctrl + P を押すと、本文の末尾へ戻る。
+ *
+ * 左には目次をいつも出しておく。本文の見出しと関連ページのグループを並べ、クリックで
+ * その位置までスクロールする。
  *
  * フッターには本文の文字数を表示する。
  *
@@ -31,25 +35,31 @@
 
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { DocumentPlusIcon, MapPinIcon, PencilIcon, TrashIcon } from "@heroicons/react/20/solid";
-import type { Entry } from "../api/taggo";
-import type { NavHistory } from "../hooks/useNavHistory";
-import { NoteEditor } from "../editor/NoteEditor";
-import { Button } from "./Button";
+import type { Entry, RelatedPage } from "../api/taggo";
+import type { NavHistory, ScrollSpot } from "../hooks/useNavHistory";
+import { NoteEditor, type EditorHandle } from "../editor/NoteEditor";
+import type { Heading } from "../editor/outline";
+import { keepAligned } from "../keepAligned";
+import { Button, ICON_BUTTON } from "./Button";
 import { HistoryNav } from "./HistoryNav";
 import { ImagePreview } from "./ImagePreview";
 import {
   focusFirstRelatedCard,
   missingLinksOf,
   missingTagsOf,
+  relatedCardAt,
+  relatedCardTop,
+  relatedGroupTop,
   RelatedPages,
   useRelatedPages,
 } from "./RelatedPages";
-import { TagBadge } from "./TagBadge";
+import { TableOfContents } from "./TableOfContents";
 
 interface Props {
   entry: Entry;
   onClose: () => void;
-  onTagClick: (tag: string) => void;
+  /** すべてのノートの一覧へ移る。 */
+  onHome: () => void;
   /**
    * リンクをたどる。link は本文に書かれたパスを、フラグメントを除いてデコードしたもの。
    * 実体のパスが分かっている場合は一緒に渡す。行き先がまだ無ければ、まだ無いページとして開く。
@@ -71,8 +81,8 @@ interface Props {
   history: NavHistory;
 }
 
-/** UI オーバーレイを自動で隠すまでの無操作時間。 */
-const OVERLAY_HIDE_MS = 2200;
+/** 目次で移ったとき、本文の欄の上端との間に空ける高さ（px）。本文の上の余白（pt-4）と同じにする。 */
+const JUMP_GAP = 16;
 
 /** 本文中の画像をクリックして開いた画像ビューアの対象。 */
 interface OpenImage {
@@ -83,7 +93,7 @@ interface OpenImage {
 export function DetailPanel({
   entry,
   onClose,
-  onTagClick,
+  onHome,
   onFollowLink,
   onFollowTag,
   onCreatePage,
@@ -94,7 +104,7 @@ export function DetailPanel({
   onError,
   history,
 }: Props) {
-  const { go: goHistory, reportScroll, navId } = history;
+  const { go: goHistory, trackSpot, navId } = history;
   // 本文中の画像から開いた画像ビューア。閉じれば null に戻り、本文がそのまま見える。
   const [image, setImage] = useState<OpenImage | null>(null);
 
@@ -105,11 +115,14 @@ export function DetailPanel({
 
   // 本文の文字数。本文を読み込むまでと、本文の無いページでは null。
   const [charCount, setCharCount] = useState<number | null>(null);
+  // 目次に出す本文の見出し。文字数と同じく、本文が無い間は null。
+  const [headings, setHeadings] = useState<Heading[] | null>(null);
 
-  // 別のノートへ移ったら、前のノートの画像は閉じ、文字数も数え直す。
+  // 別のノートへ移ったら、前のノートの画像は閉じ、文字数と見出しも数え直す。
   useEffect(() => {
     setImage(null);
     setCharCount(null);
+    setHeadings(null);
   }, [entry.path]);
   const closeImage = useCallback(() => setImage(null), []);
   const openImage = useCallback((path: string, alt?: string) => setImage({ path, alt }), []);
@@ -121,45 +134,20 @@ export function DetailPanel({
   const enterRelated = useCallback(() => focusFirstRelatedCard(relatedRef.current), []);
   const leaveRelated = useCallback(() => setFocusEndSignal((n) => n + 1), []);
 
-  // マウスが動いた直後だけヘッダー／タグ UI を出し、止まればしばらくして隠す。
-  // ただしヘッダーのボタンなどにフォーカスが残っている間は隠さない。
-  const [overlayVisible, setOverlayVisible] = useState(true);
-  const overlayRef = useRef<HTMLDivElement>(null);
-  useEffect(() => {
-    let hideTimer: number;
-    const scheduleHide = () => {
-      window.clearTimeout(hideTimer);
-      hideTimer = window.setTimeout(() => {
-        if (overlayRef.current?.contains(document.activeElement)) return;
-        setOverlayVisible(false);
-      }, OVERLAY_HIDE_MS);
-    };
-    const onMouseMove = () => {
-      setOverlayVisible(true);
-      scheduleHide();
-    };
-    setOverlayVisible(true);
-    scheduleHide();
-    window.addEventListener("mousemove", onMouseMove);
-    // 編集欄からフォーカスが外れたら、改めて隠すタイマーを動かす。
-    window.addEventListener("focusout", scheduleHide);
-    return () => {
-      window.removeEventListener("mousemove", onMouseMove);
-      window.removeEventListener("focusout", scheduleHide);
-      window.clearTimeout(hideTimer);
-    };
-  }, [entry.path]);
-
-  // ヘッダーは本文の上に重なるので、本文の先頭が隠れないよう、
-  // 実際のヘッダーの高さぶんだけ上に余白を取る。
-  const [overlayHeight, setOverlayHeight] = useState(0);
+  // 関連ページは件数に上限が無い。本文を 1 文字打つたびにすべてのカードを描き直さないよう、
+  // 渡す関数は作り直さず、中で最新の受け口を呼ぶ。
+  const follow = useRef({ onFollowLink, onFollowTag });
   useLayoutEffect(() => {
-    const el = overlayRef.current;
-    if (!el) return;
-    const observer = new ResizeObserver(() => setOverlayHeight(el.offsetHeight));
-    observer.observe(el);
-    setOverlayHeight(el.offsetHeight);
-    return () => observer.disconnect();
+    follow.current = { onFollowLink, onFollowTag };
+  });
+  const followTag = useCallback((tag: string) => follow.current.onFollowTag(tag), []);
+  const openRelated = useCallback((page: RelatedPage) => {
+    // 行き先があれば開く。まだ無ければ、リンクなら書かれた場所に、タグならフォルダの直下に作る。
+    if (page.path || page.target) {
+      follow.current.onFollowLink(page.target ?? "", page.path);
+    } else if (page.tag) {
+      follow.current.onFollowTag(page.tag);
+    }
   }, []);
 
   // Esc で一覧へ戻る。画像ビューアを開いている間は、ビューアが先に受けて止める。
@@ -183,59 +171,90 @@ export function DetailPanel({
     if (root && !root.contains(document.activeElement)) root.focus({ preventScroll: true });
   }, [entry.path]);
 
-  // ヘッダーがスクロールバーの上に重なると、どこまで読んだかが分かりにくい。
-  // スクロールバーの幅を測って、ヘッダーの右端をその手前で止める。
-  // スクロールバーは本文の長さやウィンドウの大きさで出たり消えたりするので、
-  // スクロール領域とその中身の両方の大きさの変化を見て測り直す。
-  const [scrollbarWidth, setScrollbarWidth] = useState(0);
-  useLayoutEffect(() => {
-    const el = contentRef.current;
-    if (!el) return;
-    const measure = () => setScrollbarWidth(el.offsetWidth - el.clientWidth);
-    const observer = new ResizeObserver(measure);
-    observer.observe(el);
-    for (const child of el.children) observer.observe(child);
-    measure();
-    return () => observer.disconnect();
-  }, [entry.path, entry.missing]);
+  /**
+   * 本文の欄の上端から gap（px）だけ下に、topOf の答える位置が来るようにスクロールし、しばらく保つ。
+   * topOf は、合わせたいものの上端の、ウィンドウの中での位置を返す。
+   */
+  const holdAt = (topOf: () => number | null | undefined, gap: number) =>
+    keepAligned(() => {
+      const el = contentRef.current;
+      const top = topOf();
+      if (!el || top == null) return;
+      const delta = top - el.getBoundingClientRect().top - gap;
+      if (Math.abs(delta) >= 1) el.scrollTop += delta;
+    });
 
-  // 読んでいる位置を履歴へ知らせておき、戻ってきたときにその位置から再開する。
-  useEffect(() => {
-    const el = contentRef.current;
-    if (!el) return;
-    const onScroll = () => reportScroll(el.scrollTop);
-    el.addEventListener("scroll", onScroll, { passive: true });
-    return () => el.removeEventListener("scroll", onScroll);
-  }, [reportScroll]);
-
-  // 移動するたびに、その項目のスクロール位置へ合わせる（新しく開いたノートなら先頭）。
-  // 本文を読み込むまで高さが決まらないので、読み込み終わるのを待つ。
+  // 移動するたびに、その項目で読んでいた位置へ合わせる（新しく開いたノートなら先頭）。
+  // 本文が読み込まれ、関連ページのカードに合わせるときはそれも届いてから合わせる。
   // 同じノートへ戻った場合は読み直しが起きないので、その場で合わせる。
-  const pendingScroll = useRef<number | null>(null);
+  const editorRef = useRef<EditorHandle>(null);
+  const pendingSpot = useRef<ScrollSpot | null>(null);
+  const bodyReady = useRef(false);
   const shownPath = useRef<string | null>(null);
-  const applyPendingScroll = () => {
+  const restoreSpot = () => {
     const el = contentRef.current;
-    if (!el || pendingScroll.current === null) return;
-    el.scrollTop = pendingScroll.current;
-    pendingScroll.current = null;
-    reportScroll(el.scrollTop);
+    const spot = pendingSpot.current;
+    if (!el || !spot || !bodyReady.current) return;
+    const { at, top } = spot;
+    if (!related && (at ? at.area === "related" : top > 0)) return;
+    pendingSpot.current = null;
+    el.scrollTop = top;
+    if (at) {
+      holdAt(
+        () => (at.area === "body" ? editorRef.current?.lineTop(at.pos) : relatedCardTop(relatedRef.current, at.key)),
+        -at.offset,
+      );
+    }
+  };
+  const handleBodyLoaded = (path: string) => {
+    // 続けて移ったときに、前のノートの知らせが後から届くことがある。
+    if (path !== entry.path) return;
+    bodyReady.current = true;
+    restoreSpot();
   };
   useLayoutEffect(() => {
-    pendingScroll.current = history.current.kind === "note" ? history.current.scrollTop : 0;
+    pendingSpot.current = history.current.kind === "note" ? history.current.spot : null;
     const samePath = shownPath.current === entry.path;
     shownPath.current = entry.path;
-    // 本文を読み込まないページ（まだ無い）は、待たずに合わせる。
-    if (entry.missing || samePath) applyPendingScroll();
+    // まだ無いページは読み込む本文が無い。
+    if (!samePath) bodyReady.current = entry.missing ?? false;
+    restoreSpot();
     // 移動（navId）ごとに一度だけ合わせる。
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [navId]);
+  useLayoutEffect(() => {
+    if (related) restoreSpot();
+    // 関連ページが届いたときだけ合わせる。
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [related]);
 
+  // 読んでいる位置を、離れるときに履歴から聞けるようにしておく。
+  useLayoutEffect(() => {
+    trackSpot(() => {
+      // 前の位置へ合わせる前にまた離れるなら、その位置のままにする。
+      if (pendingSpot.current) return pendingSpot.current;
+      const el = contentRef.current;
+      if (!el) return { at: null, top: 0 };
+      const y = el.getBoundingClientRect().top;
+      const line = editorRef.current?.lineAt(y);
+      const card = line ? null : relatedCardAt(relatedRef.current, y);
+      return {
+        at: line ? { area: "body", ...line } : card ? { area: "related", ...card } : null,
+        top: el.scrollTop,
+      };
+    });
+    return () => trackSpot(null);
+  }, [trackSpot]);
 
-  // ヘッダー・フッターは半透明にして、下を流れる本文をうっすら見せる。
-  // 文字が重なっても読めるよう背景はぼかし、罫線も地に合わせて薄める。
-  const glassBar = "border-line/70 bg-surface/75 backdrop-blur-md backdrop-saturate-150";
-  // ヘッダーの高さ＋ひと呼吸ぶん下から本文を始める。
-  const contentTop = overlayHeight + 24;
+  // 目次から、見出しや関連ページのグループへ移る。前の位置に合わせる途中なら、そちらはやめる。
+  const jumpToHeading = ({ pos }: Heading) => {
+    pendingSpot.current = null;
+    holdAt(() => editorRef.current?.lineTop(pos), JUMP_GAP);
+  };
+  const jumpToGroup = (index: number) => {
+    pendingSpot.current = null;
+    holdAt(() => relatedGroupTop(relatedRef.current, index), JUMP_GAP);
+  };
 
   return (
     <div
@@ -246,133 +265,113 @@ export function DetailPanel({
       // フォーカスを受けられるようにするが、Tab でたどる順には入れない。
       tabIndex={-1}
     >
-      <div className="relative size-full overflow-hidden bg-canvas">
-        {/* ---- 本文 ---- */}
-        <div ref={contentRef} className="size-full overflow-auto">
-          <div
-            // 関連ページのグリッドは本文より広く取り、カードを横に多く並べる。
-            className="mx-auto flex min-h-full max-w-243 flex-col items-center px-5 pb-18"
-            style={{ paddingTop: contentTop }}
-          >
-            {/* 本文の 1 行が長くなりすぎないよう、横幅は本文の最大幅
-                （全角 38 文字 = 18px × 38 = 42.75rem = 171）で止める。 */}
-            <div className="w-full max-w-171">
-              {entry.missing ? (
-                <MissingPageNotice entry={entry} onCreate={onCreatePage} />
-              ) : (
-                <NoteEditor
-                  entry={entry}
-                  onFollowLink={onFollowLink}
-                  missingLinks={missingLinks}
-                  onFollowTag={onFollowTag}
-                  missingTags={missingTags}
-                  onOpenImage={openImage}
-                  onError={onError}
-                  onLoaded={applyPendingScroll}
-                  onBodyChange={countBody}
-                  onExitBottom={enterRelated}
-                  focusEndSignal={focusEndSignal}
-                />
-              )}
-            </div>
-            {/* 関連ページは本文の下にグリッドで並べ、本文と一緒にスクロールする。
-                読み込み中は出さず、「無い」表示が一瞬出るのを避ける。 */}
-            {related && (
-              <aside ref={relatedRef} className="mt-14 w-full border-t border-line pt-6" aria-label="関連ページ">
-                <RelatedPages
-                  related={related}
-                  onExitTop={leaveRelated}
-                  onOpen={(page) => {
-                    // 行き先があれば開く。まだ無ければ、リンクなら書かれた場所に、
-                    // タグならフォルダの直下に作る。
-                    if (page.path || page.target) {
-                      onFollowLink(page.target ?? "", page.path);
-                    } else if (page.tag) {
-                      onFollowTag(page.tag);
-                    }
-                  }}
-                  onTagClick={onTagClick}
-                />
-              </aside>
-            )}
-          </div>
-        </div>
-
-        {/* ---- ヘッダー／タグのオーバーレイ ---- */}
-        <div
-          ref={overlayRef}
-          className={`absolute inset-x-0 top-0 z-10 border-b ${glassBar} pb-3 transition-opacity duration-300 ${
-            overlayVisible ? "opacity-100" : "pointer-events-none opacity-0"
-          }`}
-          // スクロールバーを隠さないよう、右端はスクロールバーの手前で止める。
-          style={{ right: scrollbarWidth }}
-        >
-          <header className="flex items-start gap-4 px-5 pt-4 pb-2.5">
-            <HistoryNav items={history.items} index={history.index} onGo={goHistory} />
-            <div className="min-w-0 flex-1">
-              <h2 className="m-0 text-lg leading-snug break-words">{entry.title}</h2>
-              <p
-                className="mt-0.5 mb-0 truncate text-xs text-ink-faint"
-                title={entry.path}
-              >
-                {entry.missing ? `${entry.relPath}（まだありません）` : entry.relPath}
-              </p>
-            </div>
-            {/* まだ無いページは一覧に無いので、ピン留めも名前の変更も削除もできない。 */}
-            {!entry.missing && (
-            <Button
-              variant={pinned ? "primary" : "ghost"}
-              aria-pressed={pinned}
-              onClick={() => onTogglePin(!pinned)}
-              title={pinned ? "ピン留めを外す" : "一覧の先頭にピン留め"}
-            >
-              <MapPinIcon className="size-4" aria-hidden="true" />
-              {pinned ? "ピン留め中" : "ピン留め"}
-            </Button>
-            )}
-            {!entry.missing && (
+      <div className="flex size-full flex-col overflow-hidden bg-canvas">
+        {/* ---- ヘッダー ----
+            左と上の余白は、一覧の画面のヘッダー（App）とそろえる。履歴の一覧が本文に隠れないよう、手前に重ねる。 */}
+        <header className="relative z-10 flex shrink-0 items-start gap-3 border-b border-line bg-surface px-4.5 py-1.5">
+          <HistoryNav items={history.items} index={history.index} onGo={goHistory} onHome={onHome} />
+          <h2 className="m-0 min-w-0 flex-1 py-1 text-base leading-6 wrap-anywhere" title={entry.path}>
+            {entry.title}
+          </h2>
+          {/* まだ無いページは一覧に無いので、ピン留めも名前の変更も削除もできない。 */}
+          {!entry.missing && (
+            <div className="-mr-1.5 flex shrink-0 items-center text-ink-muted">
               <Button
                 variant="ghost"
+                className={`${ICON_BUTTON} ${pinned ? "bg-accent-soft text-accent-ink" : "hover:text-ink"}`}
+                aria-pressed={pinned}
+                aria-label={pinned ? "ピン留めを外す" : "ピン留め"}
+                title={pinned ? "ピン留め中（クリックで外す）" : "ピン留め（一覧の先頭に出す）"}
+                onClick={() => onTogglePin(!pinned)}
+              >
+                <MapPinIcon className="size-4" aria-hidden="true" />
+              </Button>
+              <Button
+                variant="ghost"
+                className={`${ICON_BUTTON} hover:text-ink`}
+                aria-label="名前を変更"
+                title="名前を変更（このページを指す [[タグ]] とリンクも書き換える）"
                 onClick={onRename}
-                title="ファイル名と、このページを指す [[タグ]] とリンクを書き換える"
               >
                 <PencilIcon className="size-4" aria-hidden="true" />
-                名前を変更
               </Button>
-            )}
-            {!entry.missing && (
-              <Button variant="ghost" onClick={onDelete} title="このページのファイルをごみ箱へ移す">
+              <Button
+                variant="ghost"
+                className={`${ICON_BUTTON} hover:text-ink`}
+                aria-label="削除"
+                title="削除（ファイルをごみ箱へ移す）"
+                onClick={onDelete}
+              >
                 <TrashIcon className="size-4" aria-hidden="true" />
-                削除
               </Button>
-            )}
-          </header>
-
-          {/* タグは本文の [[タグ]] から読んだもの。付け外しは本文を書き換えて行う。 */}
-          {!entry.missing && (
-            <div className="flex flex-wrap items-center gap-2 px-5 pb-3">
-              {entry.tags.length > 0 ? (
-                entry.tags.map((tag) => <TagBadge key={tag} tag={tag} onClick={onTagClick} />)
-              ) : (
-                <span className="text-xs text-ink-faint">タグなし</span>
-              )}
             </div>
           )}
+        </header>
+
+        <div className="flex min-h-0 flex-1">
+          {/* ---- 目次 ---- */}
+          <TableOfContents
+            headings={headings}
+            groups={related?.groups ?? []}
+            onHeading={jumpToHeading}
+            onGroup={jumpToGroup}
+          />
+
+          {/* ---- 本文 ---- */}
+          <div
+            ref={contentRef}
+            // キー操作で移った関連ページのカードの、フォーカスの印が端で切れないよう、少し空けて止める。
+            className="min-w-0 flex-1 scroll-py-2 overflow-auto"
+          >
+            <div
+              // 関連ページのグリッドは本文より広く取り、カードを横に多く並べる。
+              className="mx-auto flex min-h-full max-w-243 flex-col items-center px-5 pt-4 pb-8"
+            >
+              {/* 本文の 1 行が長くなりすぎないよう、横幅は本文の最大幅
+                  （全角 38 文字 = 18px × 38 = 42.75rem = 171）で止める。 */}
+              <div className="w-full max-w-171">
+                {entry.missing ? (
+                  <MissingPageNotice entry={entry} onCreate={onCreatePage} />
+                ) : (
+                  <NoteEditor
+                    entry={entry}
+                    onFollowLink={onFollowLink}
+                    missingLinks={missingLinks}
+                    onFollowTag={onFollowTag}
+                    missingTags={missingTags}
+                    onOpenImage={openImage}
+                    onError={onError}
+                    onLoaded={handleBodyLoaded}
+                    onBodyChange={countBody}
+                    onOutlineChange={setHeadings}
+                    onExitBottom={enterRelated}
+                    focusEndSignal={focusEndSignal}
+                    ref={editorRef}
+                  />
+                )}
+              </div>
+              {/* 関連ページは本文の下にグリッドで並べ、本文と一緒にスクロールする。
+                  読み込み中は出さず、「無い」表示が一瞬出るのを避ける。 */}
+              {related && (
+                <aside ref={relatedRef} className="mt-14 w-full border-t border-line pt-6" aria-label="関連ページ">
+                  <RelatedPages
+                    related={related}
+                    pageName={entry.name.slice(0, entry.name.length - entry.ext.length)}
+                    onOpen={openRelated}
+                    onFollowTag={followTag}
+                    onExitTop={leaveRelated}
+                  />
+                </aside>
+              )}
+            </div>
+          </div>
         </div>
 
-        {/* ---- 文字数のフッター ---- */}
-        {charCount !== null && (
-          <div
-            className={`absolute inset-x-0 bottom-0 z-10 flex justify-end border-t ${glassBar} px-5 py-2.5 transition-opacity duration-300 ${
-              overlayVisible ? "opacity-100" : "pointer-events-none opacity-0"
-            }`}
-            // ヘッダーと同じく、スクロールバーの手前で止める。
-            style={{ right: scrollbarWidth }}
-          >
-            <span className="text-xs tabular-nums text-ink-faint">
-              {charCount.toLocaleString()} 文字
-            </span>
-          </div>
+        {/* ---- 文字数のフッター。数え終わるまでも場所は空けておき、本文の欄の高さを変えない ---- */}
+        {!entry.missing && (
+          <footer className="flex h-6.5 shrink-0 items-center justify-end border-t border-line bg-surface px-5 text-xs tabular-nums text-ink-faint">
+            {charCount !== null && `${charCount.toLocaleString()} 文字`}
+          </footer>
         )}
       </div>
 

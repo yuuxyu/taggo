@@ -14,11 +14,13 @@
  * 書きかけのメモでは珍しくないため、「まだ無いノート」として控えめに出す。
  * クリックすると、ファイルは作らずに、まだ無いページとして開く。
  *
+ * 件数に上限は無く、つながるノートはすべて並べる。
+ *
  * Ctrl + N / Ctrl + P で、フォーカスするカードを並び順の次 / 前へ移す。先頭のカードでの
  * Ctrl + P は本文の末尾へ戻る（本文の末尾での Ctrl + N で先頭のカードへ来る。emacsKeys.ts）。
  */
 
-import { useEffect, useRef, useState, type KeyboardEvent } from "react";
+import { memo, useEffect, useState, type CSSProperties, type KeyboardEvent } from "react";
 import { LinkIcon } from "@heroicons/react/16/solid";
 import {
   Events,
@@ -30,17 +32,17 @@ import {
   type RelatedGroup,
   type RelatedPage,
 } from "../api/taggo";
-import { FOCUS_RING, focusByKey } from "../keyFocus";
-import { NotePreview } from "./NotePreview";
+import { normalizeTag } from "../bracketTags";
+import { focusByKey } from "../keyFocus";
+import { Card, CARD_GAP, CARD_HEIGHT, CARD_MIN_WIDTH, CARD_SELECTOR } from "./Card";
 
-interface CardProps {
+interface GroupProps {
+  /** 開いているページの名前（拡張子を除いたファイル名）。 */
+  pageName: string;
   /** カードを開く。行き先がまだ無いものでは path が空になる。 */
   onOpen: (page: RelatedPage) => void;
-}
-
-interface GroupProps extends CardProps {
-  /** タグで検索し直す。グループの見出しと「ほか N 件」から使う。 */
-  onTagClick: (tag: string) => void;
+  /** タグのページを開く。グループの見出しから使う。 */
+  onFollowTag: (tag: string) => void;
 }
 
 interface Props extends GroupProps {
@@ -49,10 +51,13 @@ interface Props extends GroupProps {
   onExitTop?: () => void;
 }
 
-/** 関連ページのカード（ボタン）に付ける印（data-related-card）。Ctrl + N / Ctrl + P で移る先になる。 */
-const CARD_ATTR = "data-related-card";
+/**
+ * カードの合計がこの件数を超えたら、画面の外のカードの中身を描かずに、高さの見積もりで済ませる。
+ * 1,000 件を超えるあたりから、開くときと本文を打つときに重くなるため。
+ */
+const LAZY_CARDS = 500;
 
-/** カードへフォーカスを移す。ヘッダーやフッターの下に隠れないよう、余白を残して見える位置まで動かす。 */
+/** カードへフォーカスを移し、見える位置まで動かす。上下の端との間隔は、スクロールする側が持つ。 */
 function focusCard(card: HTMLElement) {
   focusByKey(card, { preventScroll: true });
   card.scrollIntoView({ block: "nearest" });
@@ -60,37 +65,65 @@ function focusCard(card: HTMLElement) {
 
 /** container の中の先頭の関連ページのカードへフォーカスを移す。カードが無ければ false を返す。 */
 export function focusFirstRelatedCard(container: HTMLElement | null): boolean {
-  const card = container?.querySelector<HTMLElement>(`[${CARD_ATTR}]`);
+  const card = container?.querySelector<HTMLElement>(CARD_SELECTOR);
   if (!card) return false;
   focusCard(card);
   return true;
 }
 
+/** index 番目のグループの上端の、ウィンドウの中での位置。無ければ null。 */
+export function relatedGroupTop(container: HTMLElement | null, index: number): number | null {
+  return container?.querySelectorAll("[data-related-group]")[index]?.getBoundingClientRect().top ?? null;
+}
+
+const relatedItems = (container: HTMLElement | null) => [
+  ...(container?.querySelectorAll<HTMLElement>("[data-related-key]") ?? []),
+];
+
+/** ウィンドウの中の高さ y にあるカードと、その上端から y までのずれ。y より下にカードが無ければ null。 */
+export function relatedCardAt(container: HTMLElement | null, y: number): { key: string; offset: number } | null {
+  const item = relatedItems(container).find((el) => el.getBoundingClientRect().bottom > y);
+  return item ? { key: item.dataset.relatedKey ?? "", offset: y - item.getBoundingClientRect().top } : null;
+}
+
+/** relatedCardAt で覚えたカードの上端の、ウィンドウの中での位置。もう無ければ null。 */
+export function relatedCardTop(container: HTMLElement | null, key: string): number | null {
+  return relatedItems(container).find((el) => el.dataset.relatedKey === key)?.getBoundingClientRect().top ?? null;
+}
+
+/** どのノートの関連ページかを一緒に持つ。別のノートへ移った直後に、前のノートのものを出さないため。 */
+interface Loaded {
+  path: string;
+  related: Related;
+}
+
+/** 読み直した結果が今と同じなら今のものを返し、変わらないカードを描き直さずに済ませる。 */
+function keepIfSame(prev: Loaded | null, next: Loaded): Loaded {
+  return prev && JSON.stringify(prev) === JSON.stringify(next) ? prev : next;
+}
+
 /**
- * 関連ページを読み込む。
+ * 関連ページを読み込む。読み込むまでは null を返す。
  * 一覧が入れ替わってもリンク関係は変わらないので、開いているノートだけを見る。
  */
 export function useRelatedPages(entry: Entry): Related | null {
-  const [related, setRelated] = useState<Related | null>(null);
+  const [loaded, setLoaded] = useState<Loaded | null>(null);
 
-  // 空にするのは、別のノートへ移ったときだけ。同じノートを保存して読み直す間は、今の並びを
-  // 出しておく。空にすると関連ページのカードが描き直しで消え、Ctrl + N でフォーカスを当てた
-  // カード（本文から移るときに、本文の書きかけを保存する）からフォーカスが外れてしまう。
-  const shownPath = useRef(entry.path);
+  // 同じノートを保存して読み直す間は、今の並びを出しておく。空にすると関連ページのカードが
+  // 描き直しで消え、Ctrl + N でフォーカスを当てたカード（本文から移るときに、本文の書きかけを
+  // 保存する）からフォーカスが外れてしまう。
+  const { path } = entry;
+  const related = loaded?.path === path ? loaded.related : null;
   useEffect(() => {
     let cancelled = false;
-    if (shownPath.current !== entry.path) {
-      shownPath.current = entry.path;
-      setRelated(null);
-    }
-    void getRelatedPages(entry.path).then((got) => {
-      if (!cancelled) setRelated(got);
+    void getRelatedPages(path).then((got) => {
+      if (!cancelled) setLoaded((prev) => keepIfSame(prev, { path, related: got }));
     });
     return () => {
       cancelled = true;
     };
     // タグを書き換えるとリンクの索引も張り直されるため、更新日時も見る。
-  }, [entry.path, entry.modTime]);
+  }, [path, entry.modTime]);
 
   // まだ無いノートへのリンクやタグがあるうちは、ほかのファイルが増えるたびに読み直す。
   // リンクから作ったノートを、開き直さなくても「ある」側へ移すため。
@@ -99,16 +132,16 @@ export function useRelatedPages(entry: Entry): Related | null {
     if (!hasMissing) return;
     let cancelled = false;
     const off = on<EntryChanged>(Events.entryChanged, (change) => {
-      if (change.removed || change.path === entry.path) return;
-      void getRelatedPages(entry.path).then((got) => {
-        if (!cancelled) setRelated(got);
+      if (change.removed || change.path === path) return;
+      void getRelatedPages(path).then((got) => {
+        if (!cancelled) setLoaded((prev) => keepIfSame(prev, { path, related: got }));
       });
     });
     return () => {
       cancelled = true;
       off();
     };
-  }, [hasMissing, entry.path]);
+  }, [hasMissing, path]);
 
   return related;
 }
@@ -127,102 +160,93 @@ export function missingTagsOf(related: Related | null): ReadonlySet<string> {
 }
 
 /** グリッドのカード 1 枚。head はグループの先頭に置くタグのページ。 */
-function RelatedCard({ page, head, onOpen }: { page: RelatedPage; head?: boolean } & CardProps) {
+function RelatedCard({
+  page,
+  head,
+  onOpen,
+}: { page: RelatedPage; head?: boolean } & Pick<GroupProps, "onOpen">) {
   // 行き先がまだ無いものは、Go 側で path を省いて返す。
-  const path = page.path;
+  const { path, relPath = "" } = page;
   const name = page.target || page.tag || page.title;
-
   return (
-    <li className="min-w-0">
-      <button
-        type="button"
-        data-related-card=""
-        className={`flex h-44 w-full scroll-mt-28 scroll-mb-14 flex-col overflow-hidden rounded-lg border text-left transition ${FOCUS_RING} ${
-          !path
-            ? "border-dashed border-line bg-surface text-ink-faint hover:border-line-strong"
-            : head
-              ? "border-accent bg-surface hover:shadow-card"
-              : "border-line bg-surface hover:border-line-strong hover:shadow-card"
-        }`}
-        title={
-          path
-            ? page.relPath
-            : `「${name}」はまだありません。クリックで開くと、md ファイルを作成できます`
-        }
-        onClick={() => onOpen(page)}
-      >
-        <span className="relative block min-h-0 flex-1 overflow-hidden border-b border-line bg-sunken">
-          {path ? (
-            <NotePreview note={{ ...page, path, relPath: page.relPath ?? "" }} lines={3} />
-          ) : (
-            <span className="grid h-full place-items-center text-xs">まだ無いノート</span>
-          )}
-        </span>
-        <span
-          className={`line-clamp-2 shrink-0 px-2.5 py-2 text-xs leading-snug font-semibold break-words ${
-            path ? "text-ink" : ""
-          }`}
-        >
-          {page.title}
-        </span>
-      </button>
+    <li className="min-w-0" data-related-key={path ?? name}>
+      <Card
+        item={page}
+        title={page.title}
+        note={path ? { ...page, path, relPath } : null}
+        accent={head}
+        tooltip={path ? relPath : `「${name}」はまだありません。クリックで開くと、md ファイルを作成できます`}
+        onOpen={onOpen}
+      />
     </li>
   );
 }
 
-function Group({ group, onOpen, onTagClick }: { group: RelatedGroup } & GroupProps) {
+/** グループに並べるカードの枚数。 */
+export const cardCount = (group: RelatedGroup) => (group.page ? 1 : 0) + group.pages.length;
+
+function Group({
+  group,
+  lazy,
+  pageName,
+  onOpen,
+  onFollowTag,
+}: { group: RelatedGroup; lazy: boolean } & GroupProps) {
   const tag = group.tag;
-  const count = (group.page ? 1 : 0) + group.pages.length + group.more;
+  // 開いているページ自身のタグの見出しは、押しても移る先が無いのでリンクにしない。
+  const own = tag !== undefined && tag.toLowerCase() === normalizeTag(pageName).toLowerCase();
 
   return (
-    <section aria-label={tag ? `#${tag} のノート` : "このノートからのリンク先"}>
+    <section
+      data-related-group
+      aria-label={tag ? `#${tag} のノート` : "このノートからのリンク先"}
+    >
       <h3 className="m-0 mb-2.5 flex items-center gap-1.5 text-sm font-semibold text-ink-muted">
-        {tag ? (
-          <button
-            type="button"
-            className="truncate text-accent-ink hover:underline"
-            title={`「${tag}」で検索`}
-            onClick={() => onTagClick(tag)}
-          >
-            #{tag}
-          </button>
-        ) : (
+        {!tag ? (
           <>
             <LinkIcon className="size-3.5" aria-hidden="true" />
             <span>リンク先</span>
           </>
+        ) : own ? (
+          <span className="wrap-anywhere text-accent-ink">#{tag}</span>
+        ) : (
+          <button
+            type="button"
+            className="text-left wrap-anywhere text-accent-ink hover:underline"
+            title={`「${tag}」のページを開く`}
+            onClick={() => onFollowTag(tag)}
+          >
+            #{tag}
+          </button>
         )}
-        <span className="text-xs font-normal tabular-nums text-ink-faint">{count}</span>
+        <span className="text-xs font-normal tabular-nums text-ink-faint">{cardCount(group).toLocaleString()}</span>
       </h3>
-      <ul className="m-0 grid list-none grid-cols-[repeat(auto-fill,minmax(10rem,1fr))] gap-3 p-0">
+      {/* 列の幅と間隔は一覧（CardGrid）と同じ。 */}
+      <ul
+        className={`m-0 grid list-none p-0 ${
+          // 画面の外を描かない要素は、はみ出した分を切り取る。フォーカスの印が切れないよう、
+          // カードの位置を変えずに要素だけを広げる。
+          lazy ? "*:-m-1.5 *:p-1.5 *:[contain-intrinsic-height:auto_var(--card-height)] *:[content-visibility:auto]" : ""
+        }`}
+        style={
+          {
+            gridTemplateColumns: `repeat(auto-fill, minmax(${CARD_MIN_WIDTH}px, 1fr))`,
+            gap: CARD_GAP,
+            "--card-height": `${CARD_HEIGHT}px`,
+          } as CSSProperties
+        }
+      >
         {group.page && <RelatedCard page={group.page} head onOpen={onOpen} />}
         {group.pages.map((page) => (
           <RelatedCard key={`${page.path}\u0000${page.target}`} page={page} onOpen={onOpen} />
         ))}
-        {group.more > 0 && (
-          <li className="min-w-0">
-            {tag ? (
-              <button
-                type="button"
-                className="grid h-44 w-full place-items-center rounded-lg border border-line bg-sunken px-3 text-center text-xs text-ink-muted transition hover:border-line-strong hover:text-ink"
-                title={`「${tag}」で検索して、すべてを一覧で見る`}
-                onClick={() => onTagClick(tag)}
-              >
-                ほか {group.more.toLocaleString()} 件
-              </button>
-            ) : (
-              <span className="grid h-44 place-items-center rounded-lg border border-line bg-sunken text-xs text-ink-muted">
-                ほか {group.more.toLocaleString()} 件
-              </span>
-            )}
-          </li>
-        )}
       </ul>
     </section>
   );
 }
 
-export function RelatedPages({ related, onOpen, onTagClick, onExitTop }: Props) {
+/** 件数が多いと描き直しが重いので、本文を打つたびに描き直さないよう memo にしてある。 */
+export const RelatedPages = memo(function RelatedPages({ related, onExitTop, ...groupProps }: Props) {
   // Ctrl + N / Ctrl + P で、フォーカスするカードを並び順の次 / 前へ移す。
   // グループの見出しなど、カードの外にフォーカスがあるときは、その前後のカードへ移す。
   const onKeyDown = (e: KeyboardEvent<HTMLDivElement>) => {
@@ -231,7 +255,7 @@ export function RelatedPages({ related, onOpen, onTagClick, onExitTop }: Props) 
     if (!ctrl || (key !== "n" && key !== "p") || e.nativeEvent.isComposing) return;
     // WebView の既定の働き（Ctrl + N の新しいウィンドウ、Ctrl + P の印刷）も止める。
     e.preventDefault();
-    const cards = [...e.currentTarget.querySelectorAll<HTMLElement>(`[${CARD_ATTR}]`)];
+    const cards = [...e.currentTarget.querySelectorAll<HTMLElement>(CARD_SELECTOR)];
     const active = e.target as Node;
     // active より後ろ（Ctrl + N）・前（Ctrl + P）にあるカードのうち、いちばん近いもの。
     const next =
@@ -250,11 +274,12 @@ export function RelatedPages({ related, onOpen, onTagClick, onExitTop }: Props) 
   if (groups.length === 0) {
     return <p className="m-0 text-xs text-ink-faint">タグやリンクでつながるノートはまだありません</p>;
   }
+  const lazy = groups.reduce((sum, group) => sum + cardCount(group), 0) > LAZY_CARDS;
   return (
     <div className="flex flex-col gap-8" onKeyDown={onKeyDown}>
       {groups.map((group) => (
-        <Group key={group.tag ?? ""} group={group} onOpen={onOpen} onTagClick={onTagClick} />
+        <Group key={group.tag ?? ""} group={group} lazy={lazy} {...groupProps} />
       ))}
     </div>
   );
-}
+});

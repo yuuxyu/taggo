@@ -12,7 +12,7 @@
  * 書きかけでないときにほかで書き換えられたら、その内容をそのまま読み込む。
  */
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useImperativeHandle, useRef, useState, type Ref } from "react";
 import { closeBrackets, closeBracketsKeymap } from "@codemirror/autocomplete";
 import { defaultKeymap, history, historyKeymap, indentWithTab } from "@codemirror/commands";
 import { Annotation, EditorState, Transaction, type Extension } from "@codemirror/state";
@@ -31,6 +31,7 @@ import {
 } from "./host";
 import { emacsKeys } from "./emacsKeys";
 import { livePreview } from "./livePreview";
+import { outlineOf, type Heading } from "./outline";
 import { markupHelpers } from "./markup";
 import { imagePaste, PENDING_IMAGE_RE } from "./pasteImage";
 import { markdownSyntax } from "./syntax";
@@ -51,7 +52,7 @@ const AUTOSAVE_MS = 1000;
  */
 const SAVE_RETRY_MS = 3000;
 const SAVE_RETRY_MAX = 5;
-/** 文字数を数え直すまでの時間。長いノートで入力のたびに数えないよう、少し待つ。 */
+/** 文字数と見出しを数え直すまでの時間。長いノートで入力のたびに数えないよう、少し待つ。 */
 const COUNT_MS = 300;
 
 interface Props {
@@ -70,10 +71,12 @@ interface Props {
   /** 本文中の画像を画像ビューアで開く。 */
   onOpenImage: (path: string, alt?: string) => void;
   onError: (message: string) => void;
-  /** 本文を読み込んで表示し終えたときに呼ぶ。戻ってきたときのスクロール位置の復元に使う。 */
-  onLoaded?: () => void;
+  /** 本文を読み込んで表示し終えるたびに、そのノートのパスを渡して呼ぶ。読んでいた位置へ戻すのに使う。 */
+  onLoaded?: (path: string) => void;
   /** 本文（Front Matter を除く）が変わるたびに、少し間を置いて呼ぶ。文字数の表示に使う。 */
   onBodyChange?: (body: string) => void;
+  /** 本文の見出しが変わりうるたびに、少し間を置いて呼ぶ。目次に使う。 */
+  onOutlineChange?: (headings: Heading[]) => void;
   /**
    * 本文の末尾で Ctrl + N を押したときに、本文の下（関連ページ）へフォーカスを移す。
    * 移す先が無ければ false を返す。
@@ -81,6 +84,18 @@ interface Props {
   onExitBottom?: () => boolean;
   /** 増えるたびに、本文の末尾にカーソルを置いてフォーカスを移す合図（関連ページから Ctrl + P で戻るとき）。 */
   focusEndSignal?: number;
+  ref?: Ref<EditorHandle>;
+}
+
+/** 画面の側からエディタを動かす口。 */
+export interface EditorHandle {
+  /**
+   * pos の行の上端の、ウィンドウの中での位置。離れた行の高さは描くまで見積もりなので、
+   * そこまでスクロールすると値が変わることがある。
+   */
+  lineTop: (pos: number) => number | null;
+  /** ウィンドウの中の高さ y にある行と、その上端から y までのずれ。y が本文より下なら null。 */
+  lineAt: (y: number) => { pos: number; offset: number } | null;
 }
 
 /** 開いているノート 1 つぶんの、保存のための状態。ノートを読み込むたびに作り直す。 */
@@ -168,8 +183,10 @@ export function NoteEditor({
   onError,
   onLoaded,
   onBodyChange,
+  onOutlineChange,
   onExitBottom,
   focusEndSignal = 0,
+  ref,
 }: Props) {
   const parentRef = useRef<HTMLDivElement>(null);
   const viewRef = useRef<EditorView | null>(null);
@@ -177,6 +194,9 @@ export function NoteEditor({
   const saveTimer = useRef<number | undefined>(undefined);
   const countTimer = useRef<number | undefined>(undefined);
   const [status, setStatus] = useState<"loading" | "ready" | "error">("loading");
+  // 読み込みが済むたびに作り直す。続けて読み込むと status は「読み込み中」を挟まずに ready のまま
+  // 変わらないことがあるので、読み込みが済んだことはこちらで見る。
+  const [loaded, setLoaded] = useState<{ path: string } | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [conflict, setConflict] = useState(false);
   // 読み込んだあと、表示されてから本文の末尾にカーソルを置くか。
@@ -200,8 +220,19 @@ export function NoteEditor({
   else hostRef.current = { current: host };
 
   // 呼び出し側から渡される関数は描くたびに変わるので、最新のものを ref から呼ぶ。
-  const callbacks = useRef({ onError, onLoaded, onBodyChange });
-  callbacks.current = { onError, onLoaded, onBodyChange };
+  const callbacks = useRef({ onError, onLoaded, onBodyChange, onOutlineChange });
+  callbacks.current = { onError, onLoaded, onBodyChange, onOutlineChange };
+
+  /** 今の本文と見出しを画面へ知らせる。見出しは、構文木が末尾まで届いてから知らせる。 */
+  const reportBody = (view: EditorView) => {
+    callbacks.current.onBodyChange?.(bodyOf(view.state));
+    const reportOutline = () => {
+      const headings = outlineOf(view.state);
+      if (headings) callbacks.current.onOutlineChange?.(headings);
+      else countTimer.current = window.setTimeout(reportOutline, COUNT_MS);
+    };
+    reportOutline();
+  };
 
   /**
    * note の本文 text を保存する。force なら、ほかでの変更とぶつかっていても上書きする。
@@ -334,10 +365,7 @@ export function NoteEditor({
           saveTimer.current = window.setTimeout(() => void flushRef.current(), AUTOSAVE_MS);
         }
         window.clearTimeout(countTimer.current);
-        countTimer.current = window.setTimeout(
-          () => callbacks.current.onBodyChange?.(bodyOf(u.view.state)),
-          COUNT_MS,
-        );
+        countTimer.current = window.setTimeout(() => reportBody(u.view), COUNT_MS);
       }),
       // フォーカスが外れたら（ウィンドウを切り替えたときも）、待たずに保存する。
       EditorView.domEventHandlers({
@@ -400,11 +428,13 @@ export function NoteEditor({
           }),
         );
         setStatus("ready");
-        callbacks.current.onBodyChange?.(bodyOf(view.state));
+        setLoaded({ path: entry.path });
+        reportBody(view);
       },
       (err) => {
         if (cancelled) return;
         setStatus("error");
+        setLoaded({ path: entry.path });
         setLoadError(String(err));
       },
     );
@@ -427,11 +457,11 @@ export function NoteEditor({
 
   // 表示されて行の高さが測られてから、スクロール位置を戻させ、カーソルを置く。
   useEffect(() => {
-    if (status === "loading") return;
+    if (!loaded) return;
     let frame = requestAnimationFrame(() => {
       viewRef.current?.requestMeasure();
       frame = requestAnimationFrame(() => {
-        callbacks.current.onLoaded?.();
+        callbacks.current.onLoaded?.(loaded.path);
         if (focusPending.current) {
           focusPending.current = false;
           viewRef.current?.focus();
@@ -439,7 +469,7 @@ export function NoteEditor({
       });
     });
     return () => cancelAnimationFrame(frame);
-  }, [status]);
+  }, [loaded]);
 
   // フォーカスがどこにも無いとき（一覧から開いた直後など）に Enter / Ctrl + M / Ctrl + N を押すと、
   // 本文の先頭にカーソルを置いて書き始められるようにする。ほかの画面（画像ビューア・ダイアログ・履歴の
@@ -481,6 +511,21 @@ export function NoteEditor({
     // 合図が来たときだけ動かす。
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [focusEndSignal]);
+
+  useImperativeHandle(ref, () => ({
+    lineTop: (pos) => {
+      const view = viewRef.current;
+      return view && view.documentTop + view.lineBlockAt(Math.min(pos, view.state.doc.length)).top;
+    },
+    lineAt: (y) => {
+      const view = viewRef.current;
+      if (!view) return null;
+      const height = y - view.documentTop;
+      if (height >= view.lineBlockAt(view.state.doc.length).bottom) return null;
+      const line = view.lineBlockAtHeight(height);
+      return { pos: line.from, offset: height - line.top };
+    },
+  }), []);
 
   // ほかのアプリでの保存は、フォルダの監視が更新日時とサイズの変わったエントリとして届けてくる。
   // 自分の保存で届いたものは、保存の結果で覚えた値と同じなので読み直さない。

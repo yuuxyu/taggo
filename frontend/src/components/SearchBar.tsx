@@ -65,12 +65,12 @@ export function SearchBar({
 
   return (
     <div className="relative z-20">
-      <div className="flex items-center gap-2 rounded-lg border border-line bg-surface px-3.5 transition-colors focus-within:border-accent focus-within:ring-3 focus-within:ring-accent-soft">
-        <MagnifyingGlassIcon className="size-5 shrink-0 text-ink-faint" aria-hidden="true" />
+      <div className="flex h-8 items-center gap-2 rounded-lg border border-line bg-surface px-3 transition-colors focus-within:border-accent focus-within:ring-3 focus-within:ring-accent-soft">
+        <MagnifyingGlassIcon className="size-4.5 shrink-0 text-ink-faint" aria-hidden="true" />
         <input
           ref={inputRef}
           type="text"
-          className="min-w-0 flex-1 bg-transparent py-2.5 text-base outline-hidden placeholder:text-ink-faint"
+          className="min-w-0 flex-1 bg-transparent text-base outline-hidden placeholder:text-ink-faint"
           value={value}
           disabled={disabled}
           placeholder="検索 — タグの名前と一致すれば、そのタグのページを先頭に出します"

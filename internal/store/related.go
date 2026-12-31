@@ -8,10 +8,6 @@ import (
 	"github.com/yuuxyu/taggo/internal/model"
 )
 
-// groupLimit は 1 つのグループに並べるノートの上限（先頭のタグのページは数えない）。
-// ノートの下に並べて眺められる程度に抑え、超えた分は件数だけを返す。
-const groupLimit = 24
-
 // RelatedPage は関連ページとして並べるカード 1 枚ぶんの情報。
 type RelatedPage struct {
 	// Target は本文に書かれている Markdown のリンクの行き先。行き先のノートが
@@ -39,11 +35,9 @@ type RelatedGroup struct {
 	// 「まだ無いノート」になる。開いているノート自身がそのタグのページのとき、
 	// 前のグループで表示済みのとき、ファイル名にできないタグのときは nil。
 	Page *RelatedPage `json:"page,omitempty"`
-	// Pages はグループに並べるノート。タグのグループでは、開いているノートと
-	// 同じタグを多く持つノートほど先に来る。
+	// Pages はグループに並べるノートのすべて。件数に上限は設けない。タグのグループでは、
+	// 開いているノートと同じタグを多く持つノートほど先に来る。
 	Pages []RelatedPage `json:"pages"`
-	// More は上限を超えたため並べなかったノートの数。
-	More int `json:"more"`
 }
 
 // Related は 1 つのノートから見た関連ページ。
@@ -125,8 +119,8 @@ func (s *Store) Related(entry *model.Entry) Related {
 
 	// このノートを指しているノート（リンク元）を最初のグループにする。見出しはこのノートが
 	// 表すタグで、先頭に置くタグのページは開いているノート自身なので、先頭のカードは置かない。
-	if pages, more := s.rankByTags(own.members, mine, shown); len(pages) > 0 {
-		related.Groups = append(related.Groups, RelatedGroup{Tag: own.tag, Pages: pages, More: more})
+	if pages := s.rankByTags(own.members, mine, shown); len(pages) > 0 {
+		related.Groups = append(related.Groups, RelatedGroup{Tag: own.tag, Pages: pages})
 	}
 
 	for _, src := range sources {
@@ -143,7 +137,7 @@ func (s *Store) Related(entry *model.Entry) Related {
 				shown[src.page] = struct{}{}
 			}
 		}
-		group.Pages, group.More = s.rankByTags(src.members, mine, shown)
+		group.Pages = s.rankByTags(src.members, mine, shown)
 		if group.Page != nil || len(group.Pages) > 0 {
 			related.Groups = append(related.Groups, group)
 		}
@@ -156,9 +150,8 @@ func (s *Store) Related(entry *model.Entry) Related {
 }
 
 // rankByTags は paths のノートを、tags と重なるタグの多い順（同じなら更新日時の新しい順）に
-// 並べ、shown に無いものを上限まで返す。返したノートは shown に加える。
-// 上限を超えて返さなかった数も返す。
-func (s *Store) rankByTags(paths []string, tags, shown map[string]struct{}) ([]RelatedPage, int) {
+// 並べ、shown に無いものを返す。返したノートは shown に加える。
+func (s *Store) rankByTags(paths []string, tags, shown map[string]struct{}) []RelatedPage {
 	type candidate struct {
 		entry  *model.Entry
 		shared int
@@ -191,14 +184,12 @@ func (s *Store) rankByTags(paths []string, tags, shown map[string]struct{}) ([]R
 		return a.entry.Path < b.entry.Path
 	})
 
-	more := max(len(found)-groupLimit, 0)
-	found = found[:len(found)-more]
 	pages := make([]RelatedPage, len(found))
 	for i, c := range found {
 		pages[i] = relatedPage(c.entry)
 		shown[c.entry.Path] = struct{}{}
 	}
-	return pages, more
+	return pages
 }
 
 // linkGroup は、このノートが Markdown のリンクでリンクしているノートのグループを組み立てる。
@@ -206,14 +197,6 @@ func (s *Store) rankByTags(paths []string, tags, shown map[string]struct{}) ([]R
 // 行き先がまだ無いリンクは「まだ無いノート」として残し、related.MissingLinks にも入れる。
 func (s *Store) linkGroup(entry *model.Entry, destinations []string, shown map[string]struct{}, related *Related) RelatedGroup {
 	group := RelatedGroup{Pages: []RelatedPage{}}
-	add := func(page RelatedPage) {
-		if len(group.Pages) >= groupLimit {
-			group.More++
-			return
-		}
-		group.Pages = append(group.Pages, page)
-	}
-
 	missing := map[string]struct{}{}
 	for i, link := range entry.Links {
 		path := destinations[i]
@@ -224,7 +207,7 @@ func (s *Store) linkGroup(entry *model.Entry, destinations []string, shown map[s
 			}
 			missing[key] = struct{}{}
 			related.MissingLinks = append(related.MissingLinks, link)
-			add(RelatedPage{Target: link, Title: linkLabel(link)})
+			group.Pages = append(group.Pages, RelatedPage{Target: link, Title: linkLabel(link)})
 			continue
 		}
 		if _, done := shown[path]; done {
@@ -233,7 +216,7 @@ func (s *Store) linkGroup(entry *model.Entry, destinations []string, shown map[s
 		if e, ok := s.Get(path); ok {
 			page := relatedPage(e)
 			page.Target = link
-			add(page)
+			group.Pages = append(group.Pages, page)
 			shown[path] = struct{}{}
 		}
 	}

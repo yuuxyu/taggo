@@ -1,10 +1,12 @@
 /**
- * 一覧の検索バーの左と、ノートの画面のヘッダー左端に置く「戻る／進む」と履歴の一覧。
+ * 一覧の検索バーの左と、ノートの画面のヘッダー左端に置く「戻る／進む」と履歴の一覧、
+ * すべてのノートの一覧へ移るボタン。
  * 履歴にはノートと一覧（検索結果）の両方が並ぶ。
  *
  * ブラウザと同じ並びと操作にそろえ、覚えることを増やさない。
  *  - ← / →            … 1 つ戻る・進む（ホバーで行き先の名前が出る）
  *  - 時計のボタン      … これまでに見た画面の一覧を開き、好きな位置へ飛ぶ
+ *  - 家のボタン        … 検索語を空にした、すべてのノートの一覧の先頭へ移る
  *  - Alt + ← / →、Ctrl + [ / ] … キーボードでの戻る・進む（App 側で受ける）
  *  - マウスの戻る／進むボタン … 同上
  *
@@ -19,21 +21,21 @@ import {
   CheckIcon,
   ClockIcon,
   DocumentTextIcon,
+  HomeIcon,
   MagnifyingGlassIcon,
 } from "@heroicons/react/20/solid";
 import type { HistoryItem } from "../hooks/useNavHistory";
-import { Button } from "./Button";
+import { Button, ICON_BUTTON } from "./Button";
 
 interface Props {
   items: HistoryItem[];
   index: number;
   onGo: (index: number) => void;
+  /** すべてのノートの一覧へ移る。 */
+  onHome: () => void;
 }
 
-/** アイコンだけのボタンは、文字付きのボタンより左右の余白を詰める。 */
-const ICON_ONLY = "px-2!";
-
-export function HistoryNav({ items, index, onGo }: Props) {
+export function HistoryNav({ items, index, onGo, onHome }: Props) {
   const [menuOpen, setMenuOpen] = useState(false);
   const menuRef = useRef<HTMLDivElement>(null);
 
@@ -67,7 +69,7 @@ export function HistoryNav({ items, index, onGo }: Props) {
     <div className="-ml-2 flex shrink-0 items-center" ref={menuRef}>
       <Button
         variant="ghost"
-        className={ICON_ONLY}
+        className={ICON_BUTTON}
         disabled={!prev}
         onClick={() => onGo(index - 1)}
         title={prev ? `戻る: ${prev.title}（Alt+← / Ctrl+[）` : "戻る（Alt+← / Ctrl+[）"}
@@ -77,7 +79,7 @@ export function HistoryNav({ items, index, onGo }: Props) {
       </Button>
       <Button
         variant="ghost"
-        className={ICON_ONLY}
+        className={ICON_BUTTON}
         disabled={!next}
         onClick={() => onGo(index + 1)}
         title={next ? `進む: ${next.title}（Alt+→ / Ctrl+]）` : "進む（Alt+→ / Ctrl+]）"}
@@ -88,7 +90,7 @@ export function HistoryNav({ items, index, onGo }: Props) {
       <div className="relative">
         <Button
           variant="ghost"
-          className={ICON_ONLY}
+          className={ICON_BUTTON}
           disabled={items.length < 2}
           onClick={() => setMenuOpen((open) => !open)}
           title="これまでに見た画面"
@@ -139,6 +141,15 @@ export function HistoryNav({ items, index, onGo }: Props) {
           </ul>
         )}
       </div>
+      <Button
+        variant="ghost"
+        className={ICON_BUTTON}
+        onClick={onHome}
+        title="すべてのノートの一覧へ"
+        aria-label="すべてのノート"
+      >
+        <HomeIcon className="size-4" aria-hidden="true" />
+      </Button>
     </div>
   );
 }

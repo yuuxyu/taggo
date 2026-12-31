@@ -4,25 +4,44 @@
  * ブラウザの「戻る／進む」と同じ考え方で、見てきた画面を順に覚えておく。
  * 履歴に積むのは次の 2 種類。
  *  - ノート … ノートの画面で開いたノート
- *  - 一覧   … ある検索語での一覧（タグのクリックで始めた検索も含む）
+ *  - 一覧   … ある検索語での一覧
  *
  * 履歴の先頭は必ず一覧にしておく。こうしておけば、ノートからは必ず「戻る」で一覧へ戻れ、
  * ノートの画面を閉じる操作は「手前の一覧へ移る」ことで表せる。
  * 検索バーへの入力は 1 文字ごとに積まず、今の一覧の検索語を書き換える。
  * 本文中の画像はノートではないので履歴には積まない。
  *
- * ノートへ戻ったときに読んでいた位置へ戻れるよう、ノートの項目はスクロール位置も持つ。
+ * ノートへ戻ったときに読んでいた位置へ戻れるよう、ノートの項目は読んでいた位置も持つ。
  */
 
 import { useCallback, useRef, useState } from "react";
+
+/**
+ * ノートの画面で読んでいた位置。
+ *
+ * 画面の外の本文は描くまで高さが見積もりで、画像も後から広がるので、同じノートでも開き直すと
+ * 全体の高さが変わる。先頭からのピクセル数だけでは別の場所に戻ってしまうため、画面の上端に
+ * あったもの（本文の行か、関連ページのカード）と、そこからのずれで覚える。
+ */
+export interface ScrollSpot {
+  at: ({ area: "body"; pos: number } | { area: "related"; key: string }) & {
+    /** 上端にあったものの上から、画面の上端までのピクセル数。 */
+    offset: number;
+  } | null;
+  /** 先頭からのピクセル数。at が無いときと、at が消えていたときに使う。 */
+  top: number;
+}
+
+/** ノートの先頭。 */
+const TOP: ScrollSpot = { at: null, top: 0 };
 
 interface NoteItem {
   kind: "note";
   path: string;
   /** 履歴の一覧に出す名前。移動した時点のタイトルを覚えておく。 */
   title: string;
-  /** その項目を離れたときのスクロール位置。 */
-  scrollTop: number;
+  /** その項目を離れたときに読んでいた位置。 */
+  spot: ScrollSpot;
 }
 
 interface SearchItem {
@@ -52,7 +71,7 @@ function searchItem(query: string): SearchItem {
 }
 
 function noteItem(path: string, title: string): NoteItem {
-  return { kind: "note", path, title, scrollTop: 0 };
+  return { kind: "note", path, title, spot: TOP };
 }
 
 /**
@@ -75,8 +94,8 @@ export interface NavHistory {
   navId: number;
   /** ノートを開く。今より先の履歴は捨てて積む。 */
   pushNote: (path: string, title: string) => void;
-  /** 一覧を新しい検索語で表示する。今より先の履歴は捨てて積む。 */
-  pushSearch: (query: string) => void;
+  /** すべてのノートの一覧へ移る。今より先の履歴は捨てて積む。既にそこにいれば何もしない。 */
+  pushAllNotes: () => void;
   /** 今の一覧の検索語を書き換える。検索バーへの入力では履歴を積まない。 */
   replaceSearch: (query: string) => void;
   /** 履歴の中の位置へ移る。戻る・進むもこれで表す。 */
@@ -89,43 +108,44 @@ export interface NavHistory {
   renamePath: (from: string, to: string, title: string) => void;
   /** 履歴を捨てて、query の一覧だけから始め直す。フォルダを開き直したときに使う。 */
   reset: (query: string) => void;
-  /** 表示中のスクロール位置を知らせる。離れるときに今の項目へ書き込む。 */
-  reportScroll: (scrollTop: number) => void;
+  /** 読んでいる位置を答える関数を渡しておく。離れるときに呼び、答えを今の項目へ書き込む。 */
+  trackSpot: (read: (() => ScrollSpot) | null) => void;
 }
 
 export function useNavHistory(): NavHistory {
   const [state, setState] = useState<State>({ items: [searchItem("")], index: 0, navId: 0 });
-  // スクロールのたびに再描画しないよう、位置は ref に持っておき、離れるときだけ書き込む。
-  const scrollTop = useRef(0);
+  // 位置は、ノートの画面がまだ出ているうちに、離れる直前に聞く。
+  const spotReader = useRef<(() => ScrollSpot) | null>(null);
+  const readSpot = () => spotReader.current?.() ?? TOP;
 
   /**
-   * 今の項目がノートなら、スクロール位置 top を書き込んだ items を返す。
-   * 更新関数は開発時に 2 回呼ばれることがあるので、ref は更新関数の外で読んでおく。
+   * 今の項目がノートなら、読んでいた位置 spot を書き込んだ items を返す。
+   * 更新関数は開発時に 2 回呼ばれることがあるので、位置は更新関数の外で聞いておく。
    */
-  const saveScroll = (s: State, top: number): HistoryItem[] =>
-    s.items.map((item, i) => (i === s.index && item.kind === "note" ? { ...item, scrollTop: top } : item));
+  const saveScroll = (s: State, spot: ScrollSpot): HistoryItem[] =>
+    s.items.map((item, i) => (i === s.index && item.kind === "note" ? { ...item, spot } : item));
 
   /** 今の位置の後ろに item を積む。今より先の履歴は捨てる。 */
-  const pushItem = (s: State, top: number, item: HistoryItem): State => {
-    const items = [...saveScroll(s, top).slice(0, s.index + 1), item];
+  const pushItem = (s: State, spot: ScrollSpot, item: HistoryItem): State => {
+    const items = [...saveScroll(s, spot).slice(0, s.index + 1), item];
     return { ...trim(items, items.length - 1), navId: s.navId + 1 };
   };
 
   const pushNote = useCallback((path: string, title: string) => {
-    const top = scrollTop.current;
+    const spot = readSpot();
     setState((s) => {
       const cur = s.items[s.index];
       if (cur.kind === "note" && cur.path === path) return s;
-      return pushItem(s, top, noteItem(path, title));
+      return pushItem(s, spot, noteItem(path, title));
     });
   }, []);
 
-  const pushSearch = useCallback((query: string) => {
-    const top = scrollTop.current;
+  const pushAllNotes = useCallback(() => {
+    const spot = readSpot();
     setState((s) => {
       const cur = s.items[s.index];
-      if (cur.kind === "search" && cur.query === query) return s;
-      return pushItem(s, top, searchItem(query));
+      if (cur.kind === "search" && cur.query === "") return s;
+      return pushItem(s, spot, searchItem(""));
     });
   }, []);
 
@@ -138,19 +158,19 @@ export function useNavHistory(): NavHistory {
   }, []);
 
   const go = useCallback((index: number) => {
-    const top = scrollTop.current;
+    const spot = readSpot();
     setState((s) => {
       if (index === s.index || index < 0 || index >= s.items.length) return s;
-      return { items: saveScroll(s, top), index, navId: s.navId + 1 };
+      return { items: saveScroll(s, spot), index, navId: s.navId + 1 };
     });
   }, []);
 
   const backToList = useCallback(() => {
-    const top = scrollTop.current;
+    const spot = readSpot();
     setState((s) => {
       if (s.items[s.index].kind === "search") return s;
       const index = s.items.slice(0, s.index).findLastIndex((item) => item.kind === "search");
-      return { items: saveScroll(s, top), index, navId: s.navId + 1 };
+      return { items: saveScroll(s, spot), index, navId: s.navId + 1 };
     });
   }, []);
 
@@ -186,8 +206,8 @@ export function useNavHistory(): NavHistory {
     setState((s) => ({ items: [searchItem(query)], index: 0, navId: s.navId + 1 }));
   }, []);
 
-  const reportScroll = useCallback((top: number) => {
-    scrollTop.current = top;
+  const trackSpot = useCallback((read: (() => ScrollSpot) | null) => {
+    spotReader.current = read;
   }, []);
 
   return {
@@ -196,13 +216,13 @@ export function useNavHistory(): NavHistory {
     index: state.index,
     navId: state.navId,
     pushNote,
-    pushSearch,
+    pushAllNotes,
     replaceSearch,
     go,
     backToList,
     remove,
     renamePath,
     reset,
-    reportScroll,
+    trackSpot,
   };
 }

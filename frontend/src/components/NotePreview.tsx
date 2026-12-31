@@ -2,7 +2,7 @@
  * カードの上部に出すノートの中身。一覧のカードと、関連ページのカードで共有する。
  *
  * 本文で画像か YouTube 動画を使っていれば、その最初のもののサムネイルを、
- * そうでなければ本文の抜粋を出す。
+ * そうでなければ本文の抜粋を出す。抜粋の欄の高さと行数は、カード（Card）に合わせてある。
  */
 
 import { useState } from "react";
@@ -11,30 +11,31 @@ import { imageURL, type Entry } from "../api/taggo";
 import { resolveLocalPath } from "../notePath";
 
 /** 中身を出すのに要るノートの情報。 */
-export type PreviewSource = Pick<Entry, "path" | "relPath" | "preview" | "thumbnail">;
+export type PreviewSource = Pick<Entry, "path" | "relPath" | "title" | "preview" | "thumbnail">;
 
 interface Props {
   note: PreviewSource;
-  /** 抜粋を何行まで出すか。カードの大きさに合わせる。 */
-  lines?: 3 | 6;
 }
 
-const LINE_CLAMP = { 3: "line-clamp-3", 6: "line-clamp-6" } as const;
-
-export function NotePreview({ note, lines = 6 }: Props) {
+export function NotePreview({ note }: Props) {
   if (note.thumbnail) {
-    return <Thumbnail key={note.thumbnail} note={note} thumbnail={note.thumbnail} lines={lines} />;
+    return <Thumbnail key={note.thumbnail} note={note} thumbnail={note.thumbnail} />;
   }
-  return <Excerpt note={note} lines={lines} />;
+  return <Excerpt note={note} />;
 }
 
-function Excerpt({ note, lines }: { note: PreviewSource; lines: 3 | 6 }) {
+/**
+ * 本文の抜粋。抜粋は見出しから始まることが多く、そのままではすぐ下のタイトルと同じ文字が
+ * 並ぶので、頭のタイトルは省く。
+ */
+function Excerpt({ note }: { note: PreviewSource }) {
+  const { title, preview = "" } = note;
+  const repeated = preview === title || preview.startsWith(`${title} `);
+  const text = repeated ? preview.slice(title.length).trimStart() : preview;
   return (
-    <div className="h-full overflow-hidden px-3.5 py-3">
-      <p className={`m-0 ${LINE_CLAMP[lines]} text-xs leading-relaxed text-ink-muted`}>
-        {note.preview || "（本文なし）"}
-      </p>
-    </div>
+    <span className="line-clamp-4 m-2.5 text-xs leading-relaxed wrap-anywhere text-ink-muted">
+      {text || "（本文なし）"}
+    </span>
   );
 }
 
@@ -46,9 +47,9 @@ const YOUTUBE_THUMBNAIL_RE = /^https:\/\/i\.ytimg\.com\//;
  * フォルダ内の画像は taggo の配信 URL で読み込む。読み込めなければ
  * （フォルダの外・画像でない など）本文の抜粋に戻す。
  */
-function Thumbnail({ note, thumbnail, lines }: { note: PreviewSource; thumbnail: string; lines: 3 | 6 }) {
+function Thumbnail({ note, thumbnail }: { note: PreviewSource; thumbnail: string }) {
   const [failed, setFailed] = useState(false);
-  if (failed) return <Excerpt note={note} lines={lines} />;
+  if (failed) return <Excerpt note={note} />;
 
   const localPath = resolveLocalPath(thumbnail, note);
   const src = localPath === null ? thumbnail : imageURL(localPath);

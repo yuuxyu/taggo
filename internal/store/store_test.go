@@ -277,7 +277,7 @@ func rootEntry(name string, daysAgo int, tags []string, links ...string) *model.
 }
 
 // groupSummary は関連ページのグループを、比べやすい 1 行ずつの文字列にする。
-// 「タグ [先頭のカード] ノート, ノート (+あふれた数)」の形で、まだ無いものは ? を付ける。
+// 「タグ [先頭のカード] ノート, ノート」の形で、まだ無いものは ? を付ける。
 func groupSummary(r Related) []string {
 	name := func(p RelatedPage) string {
 		if p.Path == "" {
@@ -299,9 +299,6 @@ func groupSummary(r Related) []string {
 			names[i] = name(p)
 		}
 		line += " " + strings.Join(names, ",")
-		if g.More > 0 {
-			line += fmt.Sprintf(" (+%d)", g.More)
-		}
 		out = append(out, line)
 	}
 	return out
@@ -383,20 +380,26 @@ func TestRelatedOwnTagGroup(t *testing.T) {
 	}
 }
 
-// 1 つのグループに並べるノートには上限があり、超えた分は数だけを返すこと。
-func TestRelatedGroupLimit(t *testing.T) {
+// 1 つのグループに並べるノートの件数に上限は無く、タグのグループでもリンク先のグループでも
+// すべて返すこと。
+func TestRelatedGroupsListEveryNote(t *testing.T) {
+	const count = 120
 	s := newTestStore(t)
-	self := rootEntry("self.md", 0, []string{"多い"})
-	entries := []*model.Entry{self}
-	for i := range groupLimit + 6 {
-		entries = append(entries, rootEntry(fmt.Sprintf("n%02d.md", i), 1, []string{"多い"}))
+	links := make([]string, count)
+	entries := []*model.Entry{}
+	for i := range count {
+		links[i] = fmt.Sprintf("./l%03d.md", i)
+		entries = append(entries,
+			rootEntry(fmt.Sprintf("n%03d.md", i), 1, []string{"多い"}),
+			rootEntry(fmt.Sprintf("l%03d.md", i), 1, nil))
 	}
-	if err := s.PutAll(entries); err != nil {
+	self := rootEntry("self.md", 0, []string{"多い"}, links...)
+	if err := s.PutAll(append(entries, self)); err != nil {
 		t.Fatal(err)
 	}
-	g := s.Related(self).Groups[0]
-	if len(g.Pages) != groupLimit || g.More != 6 {
-		t.Fatalf("上限が効いていない: %d 件 (+%d)", len(g.Pages), g.More)
+	groups := s.Related(self).Groups
+	if len(groups) != 2 || len(groups[0].Pages) != count || len(groups[1].Pages) != count {
+		t.Fatalf("並んでいないノートがある: %v", groupSummary(s.Related(self)))
 	}
 
 	// 関連の無いノートでは、グループは空（nil ではなく空スライス）。
