@@ -124,14 +124,9 @@ func insertTags(body, eol string, tags []string) string {
 
 // firstHeadingLine は、start 行目から見て、コードブロックの外で最初の見出しの行を返す。無ければ -1。
 func firstHeadingLine(lines []string, start int) int {
-	inFence := false
+	var fence meta.CodeFence
 	for i := start; i < len(lines); i++ {
-		l := strings.TrimSpace(lines[i])
-		if strings.HasPrefix(l, "```") || strings.HasPrefix(l, "~~~") {
-			inFence = !inFence
-			continue
-		}
-		if !inFence && headingLineRe.MatchString(l) {
+		if !fence.Contains(lines[i]) && headingLineRe.MatchString(strings.TrimSpace(lines[i])) {
 			return i
 		}
 	}

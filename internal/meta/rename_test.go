@@ -96,6 +96,12 @@ func TestRenameRefsRewrite(t *testing.T) {
 			want: "```sh\n# page\n```\n\n# newpage\n",
 		},
 		{
+			name: "入れ子のコードブロックの中は触らず、その後ろは書き換える",
+			self: true,
+			in:   "````md\n```\n# page\n[[page]] [page](page.md)\n````\n\n# page\n\n[[page]]\n",
+			want: "````md\n```\n# page\n[[page]] [page](page.md)\n````\n\n# newpage\n\n[[newpage]]\n",
+		},
+		{
 			name: "自身に見出しが無ければコードも触らない",
 			self: true,
 			in:   "```sh\n# page\n```\n",

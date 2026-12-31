@@ -65,14 +65,9 @@ func (r RenameRefs) Rewrite(raw []byte) ([]byte, bool) {
 	}
 
 	var b strings.Builder
-	inFence := false
+	var fence CodeFence
 	for line := range strings.SplitAfterSeq(text, "\n") {
-		if isFence(strings.TrimSpace(line)) {
-			inFence = !inFence
-			b.WriteString(line)
-			continue
-		}
-		if inFence || !strings.Contains(line, "[") {
+		if fence.Contains(line) || !strings.Contains(line, "[") {
 			b.WriteString(line)
 			continue
 		}

@@ -150,12 +150,10 @@ func firstHeading(body []byte) string {
 // findHeading は、コードブロックの外で最初の見出しの、文字の部分の範囲を返す。
 // 見出しが無ければ、空の範囲（0, 0）を返す。
 func findHeading(text string) (start, end int) {
-	inFence := false
+	var fence CodeFence
 	at := 0
 	for line := range strings.SplitAfterSeq(text, "\n") {
-		if isFence(strings.TrimSpace(line)) {
-			inFence = !inFence
-		} else if !inFence {
+		if !fence.Contains(line) {
 			if m := headingRe.FindStringSubmatchIndex(line); m != nil {
 				return at + m[2], at + m[3]
 			}
@@ -180,22 +178,13 @@ func bodyTags(body []byte) []string {
 // タグとリンクは、名前の変更で書き換える範囲（RenameRefs）と同じく、コードの外だけから読む。
 func outsideCode(body []byte) string {
 	var b strings.Builder
-	inFence := false
+	var fence CodeFence
 	for line := range strings.SplitAfterSeq(string(body), "\n") {
-		if isFence(strings.TrimSpace(line)) {
-			inFence = !inFence
-			continue
-		}
-		if !inFence {
+		if !fence.Contains(line) {
 			b.WriteString(stripInlineCode(line))
 		}
 	}
 	return b.String()
-}
-
-// isFence は、前後の空白を除いた 1 行が、コードブロックの始まりか終わりの行かを判定する。
-func isFence(trimmed string) bool {
-	return strings.HasPrefix(trimmed, "```") || strings.HasPrefix(trimmed, "~~~")
 }
 
 // stripInlineCode は 1 行から、バッククォートで囲んだインラインコードを取り除く。
@@ -319,14 +308,10 @@ func noteFileLink(href string) (string, bool) {
 // YouTube は動画 ID からサムネイル画像の URL を組み立てて返す。
 // コードブロックの中に書かれたものは使わない。見つからなければ "" を返す。
 func thumbnail(body []byte) string {
-	inFence := false
+	var fence CodeFence
 	for line := range strings.SplitSeq(string(body), "\n") {
 		l := strings.TrimSpace(line)
-		if strings.HasPrefix(l, "```") || strings.HasPrefix(l, "~~~") {
-			inFence = !inFence
-			continue
-		}
-		if inFence || l == "" {
+		if fence.Contains(line) || l == "" {
 			continue
 		}
 
@@ -378,14 +363,10 @@ func usableImage(src string) bool {
 // 本文冒頭から、見出し記号・強調記号・コードフェンスを取り除いて組み立てる。
 func excerpt(body []byte) string {
 	var b strings.Builder
-	inFence := false
+	var fence CodeFence
 	for _, line := range strings.Split(string(body), "\n") {
 		l := strings.TrimSpace(line)
-		if strings.HasPrefix(l, "```") || strings.HasPrefix(l, "~~~") {
-			inFence = !inFence
-			continue
-		}
-		if inFence || l == "" {
+		if fence.Contains(line) || l == "" {
 			continue
 		}
 		if isTableRule(l) {

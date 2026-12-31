@@ -151,6 +151,44 @@ func TestParseTitleIgnoresCodeBlocks(t *testing.T) {
 	}
 }
 
+// コードブロックの中に、例として書いたコードブロックの記号があっても、外側の終わりまでをコードとして読むこと。
+func TestParseNestedCodeBlocks(t *testing.T) {
+	const inner = "# 例\n[[例]] [例](example.md) ![](example.png)\n"
+	cases := []struct {
+		name string
+		code string
+	}{
+		{"長い記号で囲む", "````md\n```sh\n" + inner + "```\n" + inner + "````\n"},
+		{"別の記号で囲む", "~~~md\n```\n" + inner + "~~~\n"},
+		{"言語名の付いた行では終わらない", "```md\n```sh\n" + inner + "```\n"},
+		{"深く字下げした記号では終わらない", "```md\n- 項目\n\n    ```\n" + inner + "```\n"},
+		{"長い記号で終わる", "```md\n" + inner + "`````  \n"},
+		{"字下げしたコードブロック", "- 項目\n\n    ````md\n    ```\n" + inner + "    ````\n"},
+		{"CRLF", strings.ReplaceAll("````md\n```\n"+inner+"````\n", "\n", "\r\n")},
+		{"1 行に収まるコードは始まりにしない", "```[[例]]```\n"},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			got := Parse([]byte(c.code + "\n# 見出し\n\n[[タグ]] [本文](after.md)\n\n![](after.png)\n"))
+			if got.Title != "見出し" {
+				t.Errorf("見出しが違う: %q", got.Title)
+			}
+			if !reflect.DeepEqual(got.Tags, []string{"タグ"}) {
+				t.Errorf("タグが違う: %v", got.Tags)
+			}
+			if !reflect.DeepEqual(got.Links, []string{"after.md"}) {
+				t.Errorf("リンクが違う: %v", got.Links)
+			}
+			if got.Thumbnail != "after.png" {
+				t.Errorf("サムネイルが違う: %q", got.Thumbnail)
+			}
+			if !strings.HasSuffix(got.Preview, "見出し タグ 本文") || strings.Contains(got.Preview, "example") {
+				t.Errorf("抜粋が違う: %q", got.Preview)
+			}
+		})
+	}
+}
+
 // コードの中に書いたリンクは、リンクとして読まないこと。名前の変更（RenameRefs）もコードの中は
 // 書き換えないので、読むとリンク元に数えたまま、行き先の名前だけが古くなる。
 func TestParseIgnoresLinksInCode(t *testing.T) {
