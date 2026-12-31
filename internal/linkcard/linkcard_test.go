@@ -7,6 +7,7 @@ import (
 	"net/http/httptest"
 	"net/netip"
 	"net/url"
+	"slices"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -128,7 +129,7 @@ func TestFetchYouTubeUsesOEmbed(t *testing.T) {
 			t.Errorf("oEmbed 以外へ問い合わせた: %s", r.URL.Path)
 		}
 		gotURL = r.URL.Query().Get("url")
-		_, _ = w.Write([]byte(`{"title":"動画の題名","author_name":"チャンネル","thumbnail_url":"https://i.ytimg.com/vi/abc/hqdefault.jpg"}`))
+		_, _ = w.Write([]byte(`{"title":"動画の題名","author_name":"チャンネル","thumbnail_url":"https://i.ytimg.com/vi/abc/other.jpg"}`))
 	}))
 	defer srv.Close()
 
@@ -144,12 +145,46 @@ func TestFetchYouTubeUsesOEmbed(t *testing.T) {
 		URL:      video,
 		Kind:     KindYouTube,
 		Title:    "動画の題名",
-		Image:    "https://i.ytimg.com/vi/abc/hqdefault.jpg",
+		Image:    "https://i.ytimg.com/vi/abc/other.jpg",
 		SiteName: "YouTube",
 		Author:   "チャンネル",
 	}
 	if *p != want {
 		t.Errorf("got %+v\nwant %+v", *p, want)
+	}
+}
+
+func TestFetchYouTubePicksLargestThumbnail(t *testing.T) {
+	for _, tc := range []struct {
+		name   string
+		exists []string
+		want   string
+	}{
+		{"いちばん大きい画像がある", []string{"maxresdefault.jpg", "sddefault.jpg"}, "maxresdefault.jpg"},
+		{"中くらいの画像だけある", []string{"sddefault.jpg"}, "sddefault.jpg"},
+		{"大きい画像が無い", nil, "hqdefault.jpg"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var srv *httptest.Server
+			srv = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if r.URL.Path == "/youtube-oembed" {
+					_, _ = w.Write([]byte(`{"title":"動画","thumbnail_url":"` + srv.URL + `/vi/abc/hqdefault.jpg"}`))
+					return
+				}
+				if !slices.Contains(tc.exists, strings.TrimPrefix(r.URL.Path, "/vi/abc/")) {
+					http.NotFound(w, r)
+				}
+			}))
+			defer srv.Close()
+
+			p, err := newTestClient(srv).Fetch(context.Background(), "https://youtu.be/abc")
+			if err != nil {
+				t.Fatal(err)
+			}
+			if want := srv.URL + "/vi/abc/" + tc.want; p.Image != want {
+				t.Errorf("Image = %q, want %q", p.Image, want)
+			}
+		})
 	}
 }
 

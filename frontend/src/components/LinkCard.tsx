@@ -2,14 +2,14 @@
  * Markdown 本文に URL だけを書いた行を、リンク先の OGP をもとにしたカードとして描く。
  *
  * 取得は Go 側で行う（WebView からは CORS で他サイトの HTML を読めないため）。
- * YouTube は動画のサムネイルを大きく、X は投稿の本文を主役に、
+ * YouTube は動画のサムネイルを上に置き、X は投稿の本文を主役に、
  * それ以外のページはタイトル・説明・画像を横に並べる。
  *
  * 取得できなかったときは、カードにせずただのリンクを出す。
  */
 
 import { useEffect, useState, type ReactNode } from "react";
-import { GlobeAltIcon, PlayIcon } from "@heroicons/react/20/solid";
+import { GlobeAltIcon } from "@heroicons/react/20/solid";
 import { BrowserOpenURL } from "../../wailsjs/runtime/runtime";
 import { getLinkPreview, type LinkPreview } from "../api/taggo";
 
@@ -93,19 +93,17 @@ function Thumbnail({ src, className }: { src: string; className: string }) {
   );
 }
 
+/**
+ * YouTube の動画のカード。
+ *
+ * サムネイルは、どの動画にもある 480×360 の画像の幅に合わせ、本文の幅まで引き伸ばさずに
+ * 左右の中央へ置く。
+ * 482px は、その幅に左右の枠線を足したもの。
+ */
 function YouTubeCard({ preview }: { preview: LinkPreview }) {
   return (
-    <Frame url={preview.url} className="flex-col">
-      {preview.image && (
-        <div className="relative aspect-video w-full bg-sunken">
-          <Thumbnail src={preview.image} className="absolute inset-0 size-full" />
-          <span className="absolute inset-0 grid place-items-center">
-            <span className="grid size-12 place-items-center rounded-full bg-black/60 text-white">
-              <PlayIcon className="ml-0.5 size-6" aria-hidden="true" />
-            </span>
-          </span>
-        </div>
-      )}
+    <Frame url={preview.url} className="mx-auto max-w-[482px] flex-col">
+      {preview.image && <Thumbnail src={preview.image} className="aspect-video w-full bg-sunken" />}
       <span className="flex flex-col gap-1 px-4 py-3">
         <span className="line-clamp-2 text-base font-semibold">{preview.title}</span>
         <Site name={preview.siteName} extra={preview.author} />

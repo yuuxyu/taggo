@@ -66,6 +66,8 @@ const (
 	// okTTL と errTTL はキャッシュの有効期間。失敗は一時的なこともあるので短めにする。
 	okTTL  = time.Hour
 	errTTL = 5 * time.Minute
+	// thumbnailTimeout は、大きいサムネイルがあるかを確かめるのに使う時間の上限。
+	thumbnailTimeout = 3 * time.Second
 
 	userAgent = "Mozilla/5.0 (compatible; taggo link preview)"
 )
@@ -304,10 +306,47 @@ func (c *Client) fetchYouTube(ctx context.Context, u *url.URL) (*Preview, error)
 		URL:      u.String(),
 		Kind:     KindYouTube,
 		Title:    clean(res.Title),
-		Image:    absoluteURL(u, res.ThumbnailURL),
+		Image:    c.largestThumbnail(ctx, absoluteURL(u, res.ThumbnailURL)),
 		SiteName: "YouTube",
 		Author:   clean(res.AuthorName),
 	}, nil
+}
+
+// largestThumbnail は、動画のサムネイルのうち、いちばん大きいものの URL を返す。
+//
+// oEmbed が返す hqdefault は 480×360 で、画面の拡大率が高いと引き伸ばされて荒くなる。
+// 大きい画像は動画によっては無い（404 が返る）ので、あるかどうかを確かめてから使う。
+// 見つからないときや確かめられないときは、oEmbed の画像をそのまま使う。
+func (c *Client) largestThumbnail(ctx context.Context, image string) string {
+	base, ok := strings.CutSuffix(image, "/hqdefault.jpg")
+	if !ok {
+		return image
+	}
+	// 画像を選ぶためだけに、カードの表示を長く待たせない。
+	ctx, cancel := context.WithTimeout(ctx, thumbnailTimeout)
+	defer cancel()
+	// 順に 1280×720 と 640×480。
+	for _, name := range []string{"/maxresdefault.jpg", "/sddefault.jpg"} {
+		if c.exists(ctx, base+name) {
+			return base + name
+		}
+	}
+	return image
+}
+
+// exists は、URL の中身があるかどうかを、本体を読まずに確かめる。
+func (c *Client) exists(ctx context.Context, target string) bool {
+	req, err := http.NewRequestWithContext(ctx, http.MethodHead, target, nil)
+	if err != nil {
+		return false
+	}
+	req.Header.Set("User-Agent", userAgent)
+	resp, err := c.http.Do(req)
+	if err != nil {
+		return false
+	}
+	defer resp.Body.Close()
+	return resp.StatusCode == http.StatusOK
 }
 
 func (c *Client) fetchX(ctx context.Context, u *url.URL) (*Preview, error) {
