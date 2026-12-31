@@ -167,12 +167,32 @@ func TestParseIgnoresLinksInCode(t *testing.T) {
 		"[波線のコードブロック](tilde.md)",
 		"~~~",
 		"",
-		"[表示文字が",
-		"行をまたぐ](after.md)",
+		"[後](after.md)",
 	}, "\n")
 	want := []string{"before.md", "label.md", "after.md"}
 	if got := Parse([]byte(body)).Links; !reflect.DeepEqual(got, want) {
 		t.Fatalf("リンクの抽出が違う: got %v, want %v", got, want)
+	}
+}
+
+// リンクは 1 行に納めて書いたものだけを読むこと。閉じ忘れた括弧が、後の行のリンクを巻き込まない。
+func TestParseReadsLinksWithinLine(t *testing.T) {
+	cases := []struct {
+		name string
+		body string
+		want []string
+	}{
+		{"閉じ忘れの後のリンクを読む", "[閉じ忘れ](other.md と書いた\n\n次の段落の [Go](golang.md)\n", []string{"golang.md"}},
+		{"すぐ次の行のリンクも読む", "[閉じ忘れ](other.md\r\n[Go](golang.md)\r\n", []string{"golang.md"}},
+		{"表示文字が行をまたぐ", "[行を\nまたぐ](golang.md)\n", nil},
+		{"行き先の前後で改行する", "[Go](\ngolang.md) [Go](golang.md\n\"題\")\n", nil},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			if got := Parse([]byte(c.body)).Links; !reflect.DeepEqual(got, c.want) {
+				t.Fatalf("リンクの抽出が違う: got %v, want %v", got, c.want)
+			}
+		})
 	}
 }
 

@@ -261,24 +261,30 @@ func closingBackticks(s string, n int) int {
 // 行き先は `./sub/impl.md` のように書かれたまま返す。どのノートを指すのかは、
 // ファイルの位置を知っている store 側で解決する。
 // 画像と外部 URL、コードの中に書かれたものは対象にしない。
+//
+// リンクは [[タグ]] や名前の変更（RenameRefs）と同じく、1 行に納めて書いたものだけを読む。
+// Markdown としては行をまたいでもリンクになるが、行をまたいで探すと、閉じ忘れた括弧が
+// 後の行にある正しいリンクを巻き込んでしまう。
 func noteLinks(body []byte) []string {
 	seen := map[string]struct{}{}
 	var out []string
 
-	for _, m := range mdLinkRe.FindAllStringSubmatch(outsideCode(body), -1) {
-		if m[1] != "" {
-			continue // 画像
+	for line := range strings.SplitSeq(outsideCode(body), "\n") {
+		for _, m := range mdLinkRe.FindAllStringSubmatch(line, -1) {
+			if m[1] != "" {
+				continue // 画像
+			}
+			href, ok := noteFileLink(m[2])
+			if !ok {
+				continue
+			}
+			key := strings.ToLower(href)
+			if _, dup := seen[key]; dup {
+				continue
+			}
+			seen[key] = struct{}{}
+			out = append(out, href)
 		}
-		href, ok := noteFileLink(m[2])
-		if !ok {
-			continue
-		}
-		key := strings.ToLower(href)
-		if _, dup := seen[key]; dup {
-			continue
-		}
-		seen[key] = struct{}{}
-		out = append(out, href)
 	}
 	return out
 }
