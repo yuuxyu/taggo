@@ -107,6 +107,11 @@ func TestRenameRefsRewrite(t *testing.T) {
 			want: "- ```md\n  [[page]] [page](page.md)\n  ```\n- [[newpage]]\n",
 		},
 		{
+			name: "引用の中のコードは触らず、引用の本文と後ろは書き換える",
+			in:   "> [[page]]\n>\n> ```md\n> [[page]] [page](page.md)\n\n[[page]]\n",
+			want: "> [[newpage]]\n>\n> ```md\n> [[page]] [page](page.md)\n\n[[newpage]]\n",
+		},
+		{
 			name: "自身に見出しが無ければコードも触らない",
 			self: true,
 			in:   "```sh\n# page\n```\n",

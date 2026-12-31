@@ -163,7 +163,7 @@ func TestParseNestedCodeBlocks(t *testing.T) {
 		{"言語名の付いた行では終わらない", "```md\n```sh\n" + inner + "```\n"},
 		{"深く字下げした記号では終わらない", "```md\n- 項目\n\n    ```\n" + inner + "```\n"},
 		{"長い記号で終わる", "```md\n" + inner + "`````  \n"},
-		{"字下げしたコードブロック", "- 項目\n\n    ````md\n    ```\n" + inner + "    ````\n"},
+		{"字下げしたコードブロック", "- 項目\n\n    ````md\n    ```\n    # 例\n    [[例]]\n    ````\n"},
 		{"CRLF", strings.ReplaceAll("````md\n```\n"+inner+"````\n", "\n", "\r\n")},
 		{"1 行に収まるコードは始まりにしない", "```[[例]]```\n"},
 	}
@@ -191,6 +191,32 @@ func TestParseCodeBlocksInListItems(t *testing.T) {
 		{"コードの中にあるリストの記号", "```md\n- ```\n" + inner + "```\n"},
 		{"1 行に収まるコードは始まりにしない", "- ```[[例]]```\n"},
 		{"記号の後ろに空白が無ければリストではない", "-```\n"},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			checkCodeSkipped(t, c.code)
+			checkCodeSkipped(t, strings.ReplaceAll(c.code, "\n", "\r\n"))
+		})
+	}
+}
+
+// 引用やリストの項目の中にあるコードブロックを読み、閉じていなくても、その引用や項目が終われば終わりとみなすこと。
+func TestParseCodeBlocksInContainers(t *testing.T) {
+	const inner = "[[例]] [例](example.md) ![](example.png)\n"
+	cases := []struct {
+		name string
+		code string
+	}{
+		{"引用", "> ```sh\n> # 例\n> " + inner + "> ```\n"},
+		{"空白の無い引用", ">```\n>" + inner + ">```\n"},
+		{"入れ子の引用", "> > ~~~\n> > " + inner + "> > ~~~\n"},
+		{"引用の中のリスト", "> - ```\n>   " + inner + ">   ```\n"},
+		{"リストの中の引用", "- 項目\n\n  > ```\n  > " + inner + "  > ```\n"},
+		{"引用が終わる", "> ```\n> " + inner},
+		{"内側の引用が終わる", "> > ```\n> > " + inner + ">\n> 引用\n"},
+		{"項目の途中の行から始まり、項目が終わる", "- 項目\n\n  ```\n  " + inner + "\n  " + inner + "- 次の項目\n"},
+		{"入れ子の項目が終わる", "1. 項目\n   - 項目\n     ```\n     " + inner + "   - 次の項目\n"},
+		{"コードの中にある引用の記号", "```\n> ```\n" + inner + "```\n"},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
