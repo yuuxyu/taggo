@@ -68,11 +68,12 @@ func readMarkdown(path string) (Info, error) {
 func Parse(raw []byte) Info {
 	body := StripFrontMatter(bytes.TrimPrefix(raw, notefile.BOM))
 	return Info{
-		Tags:      bodyTags(body),
-		Title:     firstHeading(body),
-		Preview:   excerpt(body),
-		Thumbnail: thumbnail(body),
-		Links:     noteLinks(body),
+		Tags:       bodyTags(body),
+		Title:      firstHeading(body),
+		Preview:    excerpt(body),
+		Thumbnail:  thumbnail(body),
+		Links:      noteLinks(body),
+		SearchText: strings.ToLower(string(body)),
 	}
 }
 

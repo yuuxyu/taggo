@@ -43,6 +43,11 @@ type Entry struct {
 	// 相対パス（"./sub/impl.md" など）で、関連ページのグラフ構築に使う。
 	Links []string `json:"links,omitempty"`
 
+	// SearchText は検索で探す本文の全体。Front Matter を除き、小文字にそろえてある。
+	// 件数ぶんの本文を画面へ送ったり、BuntDB から読むたびに JSON から戻したりしないよう、
+	// JSON には含めない。store が Put で受け取って別に持つので、Get や Search が返すエントリでは空になる。
+	SearchText string `json:"-"`
+
 	// Err は致命的でないメタデータ読み取り失敗を記録する。
 	// 読み取りに失敗したことを隠さずに、ファイル自体は一覧に表示するため。
 	Err string `json:"err,omitempty"`

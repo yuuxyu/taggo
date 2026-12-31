@@ -55,6 +55,9 @@ func (s *Store) Search(opts SearchOptions) (Result, error) {
 		index, descending = idxModTime, true
 	}
 
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+
 	matched := make([]*model.Entry, 0, 64)
 	var pinned, tagPages []*model.Entry
 	visit := func(_, raw string) bool {
@@ -71,7 +74,7 @@ func (s *Store) Search(opts SearchOptions) (Result, error) {
 			// 先頭の別枠へ回す
 		case !q.IsEmpty() && q.TagKey != "" && tagPageKey(e) == q.TagKey:
 			tagPages = append(tagPages, e)
-		case matches(e, q):
+		case matches(e, s.searchTexts[e.Path], q):
 			matched = append(matched, e)
 		}
 		return true
@@ -88,7 +91,7 @@ func (s *Store) Search(opts SearchOptions) (Result, error) {
 	}
 
 	if opts.Sort == SortRelevance {
-		sortByRelevance(matched, q)
+		sortByRelevance(matched, s.searchTexts, q)
 	}
 	sort.SliceStable(pinned, func(i, j int) bool {
 		return order[strings.ToLower(pinned[i].Path)] < order[strings.ToLower(pinned[j].Path)]
@@ -131,9 +134,12 @@ func applyWindow(entries []*model.Entry, offset, limit int) []*model.Entry {
 	return entries
 }
 
-// matches は、検索語をすべて含むエントリかを判定する。
-// 語はタイトル・ファイル名・本文の抜粋・タグから、大文字小文字を区別せずに探す。
-func matches(e *model.Entry, q search.Query) bool {
+// matches は、検索語をすべて含むエントリかを判定する。text は e の検索用の本文。
+// 語はタイトル・ファイル名・本文・タグから、大文字小文字を区別せずに探す。
+//
+// 抜粋も探すのは、本文が書かれたままの Markdown だから。「**重要**な点」は本文では
+// 「重要な点」と一致しないが、記号を除いた抜粋とは一致する。
+func matches(e *model.Entry, text string, q search.Query) bool {
 	if q.IsEmpty() {
 		return true
 	}
@@ -144,6 +150,7 @@ func matches(e *model.Entry, q search.Query) bool {
 		if strings.Contains(title, word) ||
 			strings.Contains(name, word) ||
 			strings.Contains(preview, word) ||
+			strings.Contains(text, word) ||
 			containsFold(e.Tags, word) {
 			continue
 		}
@@ -155,7 +162,7 @@ func matches(e *model.Entry, q search.Query) bool {
 // sortByRelevance は関連度順に並べ替える。
 // タイトル先頭一致を最上位、次にタイトル一致、タグ一致、本文一致の順とし、
 // 同点なら更新日時の新しい順にする。
-func sortByRelevance(entries []*model.Entry, q search.Query) {
+func sortByRelevance(entries []*model.Entry, searchTexts map[string]string, q search.Query) {
 	texts := q.Words
 	if len(texts) == 0 {
 		return // 本文検索語が無いなら、既に整っている更新日時順のままでよい
@@ -173,7 +180,7 @@ func sortByRelevance(entries []*model.Entry, q search.Query) {
 				best = max(best, 3)
 			case containsFold(e.Tags, needle):
 				best = max(best, 2)
-			case strings.Contains(preview, needle):
+			case strings.Contains(preview, needle), strings.Contains(searchTexts[e.Path], needle):
 				best = max(best, 1)
 			}
 		}

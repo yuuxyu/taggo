@@ -43,11 +43,11 @@ type fullTextHit struct {
 
 // fullTextSearch は、語をすべて含むノートを、本文全体から探す。
 //
-// 語の読み方（search.Parse）と並び順は、画面の検索の関連度順と同じにする。ただし画面が
-// 本文の抜粋（240 文字）までしか見ないのに対し、ここでは本文全体を探す。本文は Front Matter を
+// 語の読み方（search.Parse）と並び順は、画面の検索の関連度順と同じにする。本文は Front Matter を
 // 除いて探し、コードブロックの中も探す（コードを探したいこともあるため）。
 //
-// 本文はメモリに持たず、呼ばれるたびに読み込み済みのノートを並列で読む。
+// store が画面の検索のために持つ本文は小文字にそろえてあり、見つかった行を元のまま返せないので、
+// 呼ばれるたびに読み込み済みのノートを並列で読む。
 func fullTextSearch(ctx context.Context, s *store.Store, query string) ([]fullTextHit, error) {
 	q := search.Parse(query)
 	entries := s.Entries(store.SortModifiedDesc)

@@ -25,6 +25,8 @@ type Info struct {
 	Preview   string
 	Thumbnail string
 	Links     []string
+	// SearchText は検索で探す本文の全体。小文字にそろえてある。
+	SearchText string
 }
 
 // Read は path の Entry を組み立てる。
@@ -59,5 +61,6 @@ func Read(path string, info os.FileInfo) (*model.Entry, error) {
 	e.Preview = got.Preview
 	e.Thumbnail = got.Thumbnail
 	e.Links = got.Links
+	e.SearchText = got.SearchText
 	return e, nil
 }

@@ -42,7 +42,7 @@ const (
 type Store struct {
 	db *buntdb.DB
 
-	// mu は tagCounts・リンクとタグの索引・ピン留めを守る。BuntDB 自体は内部で同期しているが、
+	// mu は tagCounts・リンクとタグの索引・検索用の本文・ピン留めを守る。BuntDB 自体は内部で同期しているが、
 	// これらの派生データとの整合を取るために別途必要になる。
 	mu sync.RWMutex
 	// tagCounts はタグごとの使用件数。オートコンプリートの候補順に使う。
@@ -60,6 +60,9 @@ type Store struct {
 	// tagPages はタグのページの索引。ファイル名が表すタグ（小文字）から、そのノートの
 	// パスを引く。a.md と a.markdown のように同じタグを表すファイルが並びうるので集合で持つ。
 	tagPages map[string]map[string]struct{}
+	// searchTexts は検索用の本文（model.Entry.SearchText）。ノートのパスから引く。
+	// 検索は 1 文字打つたびに走るので、ファイルを読み直さずに済むようメモリに持つ。
+	searchTexts map[string]string
 	// pins はピン留めしたノートのパス。ピン留めした順に並ぶ。
 	pins []string
 	// root は現在展開しているフォルダ。
@@ -81,6 +84,7 @@ func Open() (*Store, error) {
 		backlinks:   map[string]map[string]struct{}{},
 		notePaths:   map[string]map[string]struct{}{},
 		tagPages:    map[string]map[string]struct{}{},
+		searchTexts: map[string]string{},
 	}
 	if err := s.createIndexes(); err != nil {
 		db.Close()
@@ -130,6 +134,7 @@ func (s *Store) Reset(root string) error {
 	s.backlinks = map[string]map[string]struct{}{}
 	s.notePaths = map[string]map[string]struct{}{}
 	s.tagPages = map[string]map[string]struct{}{}
+	s.searchTexts = map[string]string{}
 	s.pins = nil
 	s.root = root
 	return nil
@@ -276,7 +281,7 @@ func decodeEntry(raw string) *model.Entry {
 	return &e
 }
 
-// indexDerived はタグ件数とリンク・タグの索引を、エントリの内容に合わせて加算する。
+// indexDerived はタグ件数とリンク・タグの索引、検索用の本文に、エントリの内容を加える。
 // 呼び出し元が s.mu を握っていること。
 func (s *Store) indexDerived(e *model.Entry) {
 	for _, tag := range e.Tags {
@@ -294,6 +299,7 @@ func (s *Store) indexDerived(e *model.Entry) {
 	if key := tagPageKey(e); key != "" {
 		addPath(s.tagPages, key, e.Path)
 	}
+	s.searchTexts[e.Path] = e.SearchText
 }
 
 // unindexDerived は indexDerived の逆操作。
@@ -316,6 +322,7 @@ func (s *Store) unindexDerived(e *model.Entry) {
 	if key := tagPageKey(e); key != "" {
 		removePath(s.tagPages, key, e.Path)
 	}
+	delete(s.searchTexts, e.Path)
 }
 
 // addPath は索引 index のキー key の集合へ path を加える。

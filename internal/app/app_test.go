@@ -8,6 +8,8 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -84,6 +86,62 @@ func TestOpenFolderAndSearch(t *testing.T) {
 	}
 	if r.Total != 1 {
 		t.Fatalf("タグでの検索結果が想定外: %d 件", r.Total)
+	}
+}
+
+// 検索は、カードの抜粋に載らない後ろのほうも含めて、本文全体から探すこと。
+// 保存で書き換えたら、新しい本文だけで見つかること。
+func TestSearchWholeBody(t *testing.T) {
+	long := strings.Repeat("前置きの文章。", 100)
+	a, root := newTestApp(t, map[string]string{
+		"a.md": "---\nmemo: 囲みの語\n---\n\n# A\n\n" + long + "\n\n末尾の Keyword\n\n```go\nfmt.Println()\n```\n",
+		"b.md": "# B\n\n" + long + "\n\n**強調**された語\n",
+		"c.md": "# keyword の説明\n",
+	})
+	search := func(query string) []string {
+		t.Helper()
+		r, err := a.Search(store.SearchOptions{Query: query, Sort: store.SortRelevance})
+		if err != nil {
+			t.Fatalf("検索に失敗: %v", err)
+		}
+		names := []string{}
+		for _, e := range r.Entries {
+			names = append(names, e.Name)
+		}
+		return names
+	}
+
+	for _, c := range []struct {
+		query string
+		want  []string
+	}{
+		{"末尾の", []string{"a.md"}},
+		{"fmt.println", []string{"a.md"}},     // 大文字小文字を区別せず、コードの中も探す
+		{"強調 前置き", []string{"b.md"}},          // 離れた語も、すべて含めば見つかる
+		{"keyword", []string{"c.md", "a.md"}}, // 関連度順では、タイトルの一致が本文より先
+		{"囲みの語", []string{}},                  // Front Matter は本文に含めない
+		{"末尾の 強調", []string{}},                // 別々のノートにある語では見つからない
+	} {
+		if got := search(c.query); !slices.Equal(got, c.want) {
+			t.Errorf("%q の結果が違う: got %v, want %v", c.query, got, c.want)
+		}
+	}
+
+	path := filepath.Join(root, "a.md")
+	if _, err := a.SaveNote(path, "# A\n\n"+long+"\n\n書き直した語\n", ""); err != nil {
+		t.Fatalf("保存に失敗: %v", err)
+	}
+	if got := search("書き直した語"); !slices.Equal(got, []string{"a.md"}) {
+		t.Errorf("保存した本文で見つからない: %v", got)
+	}
+	if got := search("末尾の"); len(got) != 0 {
+		t.Errorf("保存で消した語が見つかる: %v", got)
+	}
+
+	// 画面へは本文を送らない。件数が多いと、1 文字打つたびに全ノートの本文を渡すことになるため。
+	r, _ := a.Search(store.SearchOptions{})
+	if sent, err := json.Marshal(r); err != nil || strings.Contains(string(sent), "書き直した語") {
+		t.Errorf("検索の結果に本文が含まれている: %v", err)
 	}
 }
 
