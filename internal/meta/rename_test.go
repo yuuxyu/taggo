@@ -90,6 +90,18 @@ func TestRenameRefsRewrite(t *testing.T) {
 			want: "# newpage\r\n\r\n## page\r\n[[newpage]]\r\n",
 		},
 		{
+			name: "自身の見出しより前にあるコードは触らない",
+			self: true,
+			in:   "```sh\n# page\n```\n\n# page\n",
+			want: "```sh\n# page\n```\n\n# newpage\n",
+		},
+		{
+			name: "自身に見出しが無ければコードも触らない",
+			self: true,
+			in:   "```sh\n# page\n```\n",
+			want: "```sh\n# page\n```\n",
+		},
+		{
 			name: "自身でも見出しが名前と違えば触らない",
 			self: true,
 			in:   "# ページの説明\n",

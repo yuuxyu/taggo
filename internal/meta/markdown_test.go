@@ -130,6 +130,27 @@ Markdown 以外へのリンクも対象外: [メモ帳](./memo.txt)。
 	}
 }
 
+// コードブロックの中の「#」で始まる行（シェルのコメントなど）を、見出しとして読まないこと。
+func TestParseTitleIgnoresCodeBlocks(t *testing.T) {
+	cases := []struct {
+		name string
+		body string
+		want string
+	}{
+		{"見出しが無い", "手順。\n\n```sh\n# install\nmake\n```\n", ""},
+		{"見出しより前にコードがある", "~~~sh\n# install\n~~~\n\n# 手順 #\n", "手順"},
+		{"CRLF", "```sh\r\n# install\r\n```\r\n\r\n## 手順\r\n", "手順"},
+		{"見出しの中のインラインコードは残す", "# `make` の使い方\n", "`make` の使い方"},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			if got := Parse([]byte(c.body)).Title; got != c.want {
+				t.Fatalf("見出しが違う: got %q, want %q", got, c.want)
+			}
+		})
+	}
+}
+
 // コードの中に書いたリンクは、リンクとして読まないこと。名前の変更（RenameRefs）もコードの中は
 // 書き換えないので、読むとリンク元に数えたまま、行き先の名前だけが古くなる。
 func TestParseIgnoresLinksInCode(t *testing.T) {

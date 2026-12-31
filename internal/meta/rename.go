@@ -89,16 +89,13 @@ func (r RenameRefs) Rewrite(raw []byte) ([]byte, bool) {
 // renameHeading は、最初の見出しが変更前の名前と同じなら、新しい名前にする。
 // 見出しの前後の空白や閉じの「#」は書かれたまま残す。
 func (r RenameRefs) renameHeading(text, oldKey string) string {
-	m := headingRe.FindStringSubmatchIndex(text)
-	if m == nil {
-		return text
-	}
-	heading := text[m[2]:m[3]]
+	start, end := findHeading(text)
+	heading := text[start:end]
 	name := strings.TrimSpace(heading)
-	if model.TagKey(name) != oldKey {
+	if name == "" || model.TagKey(name) != oldKey {
 		return text
 	}
-	start := m[2] + strings.Index(heading, name)
+	start += strings.Index(heading, name)
 	return text[:start] + r.NewName + text[start+len(name):]
 }
 

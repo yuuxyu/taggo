@@ -27,8 +27,8 @@ type Entry struct {
 	// Tags はノートに付いているタグ。本文に `[[タグ]]` と書かれたもの。正規化・ソート済み。
 	Tags []string `json:"tags"`
 
-	// Title は人間向けのラベル。最初の見出しか Front Matter の title で、
-	// どちらも取れない場合はファイル名をそのまま使う。
+	// Title は人間向けのラベル。コードブロックの外で最初の見出しで、
+	// 見出しが無い場合はファイル名をそのまま使う。
 	Title string `json:"title"`
 
 	// Preview はカードに表示する短い本文抜粋。

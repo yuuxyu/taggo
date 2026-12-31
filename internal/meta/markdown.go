@@ -142,10 +142,27 @@ func isTableRule(line string) bool {
 }
 
 func firstHeading(body []byte) string {
-	if m := headingRe.FindSubmatch(body); m != nil {
-		return strings.TrimSpace(string(m[1]))
+	text := string(body)
+	start, end := findHeading(text)
+	return strings.TrimSpace(text[start:end])
+}
+
+// findHeading は、コードブロックの外で最初の見出しの、文字の部分の範囲を返す。
+// 見出しが無ければ、空の範囲（0, 0）を返す。
+func findHeading(text string) (start, end int) {
+	inFence := false
+	at := 0
+	for line := range strings.SplitAfterSeq(text, "\n") {
+		if isFence(strings.TrimSpace(line)) {
+			inFence = !inFence
+		} else if !inFence {
+			if m := headingRe.FindStringSubmatchIndex(line); m != nil {
+				return at + m[2], at + m[3]
+			}
+		}
+		at += len(line)
 	}
-	return ""
+	return 0, 0
 }
 
 // bodyTags は本文に `[[タグ]]` と書かれたタグを、出てくる順に集める。
