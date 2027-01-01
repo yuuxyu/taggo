@@ -112,32 +112,35 @@ export function useLibrary(initialSort: SortOrder): Library {
     setNotices((prev) => prev.filter((n) => n.id !== id));
   }, []);
 
-  const runSearch = useCallback(
-    async (q: string, s: SortOrder) => {
-      try {
-        const result = await search(q, s);
-        setEntries(result.entries ?? []);
-        setTotal(result.total ?? 0);
-        setHeadPaths(new Set((result.entries ?? []).slice(0, result.head ?? 0).map((e) => e.path)));
-        setPins(new Set(result.pins ?? []));
-        setResultQuery(q);
-      } catch (err) {
-        notify("error", `検索に失敗しました: ${String(err)}`);
-      }
-    },
-    [notify],
-  );
+  // 引き直しは、ファイルの変更から少し遅らせて走ることもある。頼んだときの検索語ではなく、
+  // いつも今の検索語と並び順で引く。
+  const condition = useRef({ query, sort });
+  condition.current = { query, sort };
+
+  const runSearch = useCallback(async () => {
+    const { query: q, sort: s } = condition.current;
+    try {
+      const result = await search(q, s);
+      setEntries(result.entries ?? []);
+      setTotal(result.total ?? 0);
+      setHeadPaths(new Set((result.entries ?? []).slice(0, result.head ?? 0).map((e) => e.path)));
+      setPins(new Set(result.pins ?? []));
+      setResultQuery(q);
+    } catch (err) {
+      notify("error", `検索に失敗しました: ${String(err)}`);
+    }
+  }, [notify]);
 
   const reload = useCallback(async () => {
     const next = await getStatus();
     setStatus(next);
-    await runSearch(query, sort);
-  }, [query, sort, runSearch]);
+    await runSearch();
+  }, [runSearch]);
 
   // 検索バーの入力と並び順に追従して検索し直す。
   useEffect(() => {
     const timer = window.setTimeout(() => {
-      void runSearch(query, sort);
+      void runSearch();
     }, SEARCH_DEBOUNCE_MS);
     return () => window.clearTimeout(timer);
   }, [query, sort, runSearch]);
@@ -220,14 +223,13 @@ export function useLibrary(initialSort: SortOrder): Library {
   }, [notify]);
 
   // ピン留めが変わったら（taggo からの操作でも、設定ファイルを外で書き換えたときでも）引き直す。
-  // 検索条件は最新のものを使いたいので、購読は検索条件と一緒に張り直す。
   useEffect(
     () =>
       on<PinsChanged>(Events.pinsChanged, (change) => {
         if (change.warning) notify("error", change.warning);
-        void runSearch(query, sort);
+        void runSearch();
       }),
-    [notify, runSearch, query, sort],
+    [notify, runSearch],
   );
 
   // 走査完了後と、件数が変わったタイミングで検索結果を引き直す。
@@ -235,22 +237,18 @@ export function useLibrary(initialSort: SortOrder): Library {
   // 開く時点で空にした一覧がそのまま残ってしまうため、走査の完了も見る。
   const entryCount = status?.entryCount ?? 0;
   useEffect(() => {
-    void runSearch(query, sort);
-    // query / sort の変更は別の effect が拾うので、ここでは件数と走査の完了だけを見る。
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [entryCount, scanSeq]);
+    void runSearch();
+  }, [entryCount, scanSeq, runSearch]);
 
   // ファイルの変更を受けたら、今の検索条件で引き直す。更新日時の順なら、保存したノートが先頭へ移る。
   // エディタの保存や同期で変更が続けて届くことがあるので、落ち着いてから 1 回だけ引き直す。
   useEffect(() => {
     if (changeSeq === 0) return;
     const timer = window.setTimeout(() => {
-      void runSearch(query, sort);
+      void runSearch();
     }, CHANGE_REFRESH_MS);
     return () => window.clearTimeout(timer);
-    // query / sort の変更は別の effect が拾うので、ここでは変更の通知だけを見る。
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [changeSeq]);
+  }, [changeSeq, runSearch]);
 
   /** 読み込みを始める。 */
   const startOpen = useCallback(
