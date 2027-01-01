@@ -44,11 +44,16 @@ type Watcher struct {
 	fsw     *fsnotify.Watcher
 	changes chan Change
 
-	// mu は pending と closed を守る。changes を閉じることと送ることも、これで 1 つずつにする。
+	// mu は pending と waiting と stopped を守る。
 	mu      sync.Mutex
 	pending map[string]*time.Timer
-	// closed は、Run が changes を閉じたこと。閉じたあとは送らない。
-	closed bool
+	// waiting は、読み直しが済んで、受け取られるのを待っている通知。古い順に並ぶ。
+	// 同期サービスが何百件もまとめて書き換えても取りこぼさないよう、件数の上限は設けない。
+	waiting []Change
+	// stopped は、Run が終わったこと。終わったあとは読み直しも通知もしない。
+	stopped bool
+	// wake は、waiting に通知が加わったことを Run に伝える。
+	wake chan struct{}
 
 	// ignoreTemp は taggo 自身が書き込みに使う一時ファイルを無視するための判定。
 	// 自分の書き込みに反応して読み直しても無駄なうえ、中途半端な内容を読みかねない。
@@ -65,7 +70,8 @@ func New(root string) (*Watcher, error) {
 	w := &Watcher{
 		root:       root,
 		fsw:        fsw,
-		changes:    make(chan Change, 64),
+		changes:    make(chan Change),
+		wake:       make(chan struct{}, 1),
 		pending:    map[string]*time.Timer{},
 		ignoreTemp: atomicfile.IsTemp,
 	}
@@ -80,12 +86,20 @@ func New(root string) (*Watcher, error) {
 func (w *Watcher) Changes() <-chan Change { return w.changes }
 
 // Run はイベントループを回す。ctx のキャンセルか Close で戻る。
+//
+// changes へ送るのも閉じるのも Run だけにする。受け手が遅れている間も、ファイルの変更を受け続ける。
 func (w *Watcher) Run(ctx context.Context) {
-	defer w.closeChanges()
+	defer close(w.changes)
+	defer w.stop()
 	for {
+		// 待っている通知が無いときは out が nil で、送る分岐は選ばれない。
+		next, out := w.oldest()
 		select {
 		case <-ctx.Done():
 			return
+		case out <- next:
+			w.dropOldest()
+		case <-w.wake:
 		case event, ok := <-w.fsw.Events:
 			if !ok {
 				return
@@ -101,29 +115,48 @@ func (w *Watcher) Run(ctx context.Context) {
 	}
 }
 
-// closeChanges は通知のチャネルを閉じ、待っている読み直しをやめる。
-//
-// 読み直しはタイマーで遅らせて走るので、止めたあとに待ち時間が過ぎることがある。
-// タイマーを止めても、既に走り始めた読み直しは止まらないので、閉じたことを覚えておき、
-// emit は閉じたチャネルへ送らない（送ると panic する）。
-func (w *Watcher) closeChanges() {
+// oldest は、待っている通知のうち最も古いものと、その送り先を返す。無ければ送り先は nil。
+func (w *Watcher) oldest() (Change, chan<- Change) {
 	w.mu.Lock()
 	defer w.mu.Unlock()
+	if len(w.waiting) == 0 {
+		return Change{}, nil
+	}
+	return w.waiting[0], w.changes
+}
+
+// dropOldest は、受け取られた通知を除く。
+func (w *Watcher) dropOldest() {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	w.waiting[0] = Change{} // 受け取られた中身を、列の裏に残さない
+	w.waiting = w.waiting[1:]
+}
+
+// stop は、待っている読み直しと通知を捨てる。
+//
+// 読み直しはタイマーで遅らせて走るので、止めたあとに待ち時間が過ぎることがある。
+// タイマーを止めても、既に走り始めた読み直しは止まらないので、終わったことを覚えておく。
+func (w *Watcher) stop() {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	w.stopTimers()
+	w.waiting = nil
+	w.stopped = true
+}
+
+// stopTimers は、待っている読み直しをやめる。呼び出し元が w.mu を握っていること。
+func (w *Watcher) stopTimers() {
 	for _, timer := range w.pending {
 		timer.Stop()
 	}
 	w.pending = map[string]*time.Timer{}
-	w.closed = true
-	close(w.changes)
 }
 
 // Close は監視を終了する。
 func (w *Watcher) Close() error {
 	w.mu.Lock()
-	for _, timer := range w.pending {
-		timer.Stop()
-	}
-	w.pending = map[string]*time.Timer{}
+	w.stopTimers()
 	w.mu.Unlock()
 	return w.fsw.Close()
 }
@@ -149,7 +182,7 @@ func (w *Watcher) schedule(path string) {
 	w.mu.Lock()
 	defer w.mu.Unlock()
 
-	if w.closed {
+	if w.stopped {
 		return
 	}
 	if timer, ok := w.pending[path]; ok {
@@ -164,7 +197,7 @@ func (w *Watcher) schedule(path string) {
 	})
 }
 
-// emit はファイルを読み直して通知する。
+// emit はファイルを読み直して、受け取られるのを待つ通知に加える。
 func (w *Watcher) emit(path string) {
 	change := Change{Path: path}
 
@@ -186,15 +219,14 @@ func (w *Watcher) emit(path string) {
 		}
 	}
 
-	// 読み直している間に止められたかもしれないので、閉じていないことを確かめてから送る。
-	// 受け手が居なくなっている可能性もあるので、送信でブロックしない（ロックを握ったまま待たない）。
 	w.mu.Lock()
 	defer w.mu.Unlock()
-	if w.closed {
-		return
+	if w.stopped {
+		return // 読み直している間に止められた
 	}
+	w.waiting = append(w.waiting, change)
 	select {
-	case w.changes <- change:
-	default:
+	case w.wake <- struct{}{}:
+	default: // 既に合図が出ている
 	}
 }
