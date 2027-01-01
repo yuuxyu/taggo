@@ -9,7 +9,7 @@ import { ensureSyntaxTree } from "@codemirror/language";
 import type { EditorState } from "@codemirror/state";
 import type { SyntaxNodeRef, Tree } from "@lezer/common";
 import { frontMatterField } from "./host";
-import { isRuleBelowUrls } from "./syntax";
+import { isRuleBelowUrl } from "./syntax";
 
 export interface Heading {
   /** 見出しの深さ。1〜6。 */
@@ -31,6 +31,7 @@ const HEADING_RE = /^(?:ATX|Setext)Heading([1-6])$/;
 /** 見出しの文字に含めない記号。 */
 const MARKS = new Set([
   "HeaderMark",
+  "QuoteMark",
   "EmphasisMark",
   "StrikethroughMark",
   "CodeMark",
@@ -80,8 +81,11 @@ export function outlineOf(state: EditorState): Heading[] | null {
     enter: (ref) => {
       if (CONTAINERS.has(ref.name)) return;
       const level = HEADING_RE.exec(ref.name)?.[1];
-      if (level && ref.from >= bodyFrom && !isRuleBelowUrls(state.doc, ref.node)) {
-        const text = plainText(state, tree, ref.from, ref.to);
+      if (level && ref.from >= bodyFrom && !isRuleBelowUrl(state.doc, ref.node)) {
+        // 下線（=== か ---）で書いた見出しは、下線の行を除いた文字を出す。
+        const underline = ref.name.startsWith("Setext") ? ref.node.getChild("HeaderMark") : null;
+        const to = underline ? state.doc.lineAt(underline.from).from - 1 : ref.to;
+        const text = plainText(state, tree, ref.from, to);
         if (text !== "") out.push({ level: Number(level), text, pos: ref.from });
       }
       return false;

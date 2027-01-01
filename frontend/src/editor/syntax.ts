@@ -21,14 +21,13 @@ const NEWLINE = 10;
 export const BARE_URL_RE = /^<?(https?:\/\/[^\s<>]+)>?$/i;
 
 /**
- * URL だけの行のすぐ下に `---` を書いたところか。Markdown では URL を文字とする見出しになるが、
+ * URL だけの行のすぐ下に `---` を書いたところか。Markdown では、URL とその上に続く文が見出しになるが、
  * 空行をはさんで書いたときと同じに、見出しではなく、リンクカードと区切り線として扱う。
  */
-export function isRuleBelowUrls(doc: Text, node: SyntaxNode): boolean {
+export function isRuleBelowUrl(doc: Text, node: SyntaxNode): boolean {
   const underline = node.name === "SetextHeading2" ? node.getChild("HeaderMark") : null;
   if (!underline) return false;
-  const lines = doc.sliceString(node.from, underline.from).trim().split("\n");
-  return lines.every((line) => BARE_URL_RE.test(line.trim()));
+  return BARE_URL_RE.test(doc.line(doc.lineAt(underline.from).number - 1).text.trim());
 }
 
 /** `[[タグ]]` を BracketTag（両端の `[[` `]]` は BracketTagMark）として読む。 */

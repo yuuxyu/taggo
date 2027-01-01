@@ -36,7 +36,7 @@ import {
   setFocused,
   type EditorHost,
 } from "./host";
-import { BARE_URL_RE, isRuleBelowUrls } from "./syntax";
+import { BARE_URL_RE, isRuleBelowUrl } from "./syntax";
 import {
   BulletWidget,
   CheckboxWidget,
@@ -235,22 +235,24 @@ function buildInline(view: EditorView): DecorationSet {
       case "SetextHeading2": {
         const level = ref.name === "SetextHeading1" ? 1 : 2;
         const underline = node.getChild("HeaderMark");
-        if (underline && isRuleBelowUrls(doc, node)) {
+        if (!underline) return;
+        if (isRuleBelowUrl(doc, node)) {
           if (reveal.line(underline.from)) return;
           addLine(underline.from, HR_LINE);
           hide(underline.from, underline.to);
           return;
         }
-        for (let pos = ref.from; pos <= ref.to; ) {
-          const line = doc.lineAt(pos);
-          if (underline && line.from <= underline.from) {
-            addLine(line.from, "text-ink-faint");
-          } else {
-            addLine(line.from, HEADING_LINE[level]);
-          }
-          pos = line.to + 1;
+        // 下線の記号（=== か ---）の行は見出しの大きさにせず、その上の行だけを見出しにする。
+        const last = doc.lineAt(underline.from).number - 1;
+        for (let n = doc.lineAt(ref.from).number; n <= last; n++) {
+          const line = doc.line(n);
+          addLine(line.from, HEADING_LINE[level]);
+          // 2 行以上の見出しでも、下の線は最後の行にだけ引く。
+          if (n < last) addLine(line.from, "border-b-0!");
         }
-        if (underline && !reveal.range(ref.from, ref.to)) hide(underline.from, underline.to);
+        addLine(underline.from, "text-ink-faint");
+        // 引用の中では、下線の行の > が構文木に載らないので、行の頭から隠す。
+        if (!reveal.range(ref.from, ref.to)) hide(doc.lineAt(underline.from).from, underline.to);
         return;
       }
 
