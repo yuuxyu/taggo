@@ -37,6 +37,7 @@ import { CardGrid } from "./components/CardGrid";
 import { ConfirmDialog } from "./components/ConfirmDialog";
 import { DetailPanel } from "./components/DetailPanel";
 import { HistoryNav } from "./components/HistoryNav";
+import { KeyHelpDialog } from "./components/KeyHelpDialog";
 import { LoadMoreBanner, NotLoadedHint } from "./components/LoadMore";
 import { NewTagPageBar } from "./components/NewTagPageBar";
 import { RenameDialog } from "./components/RenameDialog";
@@ -63,6 +64,8 @@ interface Props {
 export default function App({ initialSettings }: Props) {
   const [settings, setSettings] = useState(initialSettings);
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const [helpOpen, setHelpOpen] = useState(false);
+  const closeHelp = useCallback(() => setHelpOpen(false), []);
   const library = useLibrary(initialSettings.sort);
   // 見てきた一覧とノートは、戻る／進むのための履歴として持つ。
   const history = useNavHistory();
@@ -276,7 +279,8 @@ export default function App({ initialSettings }: Props) {
   // Alt + 左右・Ctrl + [ / ]・マウスの戻る／進むボタン（ボタン 3 / 4）で、ブラウザと同じく履歴を移動する。
   // 一覧でもノートの画面でも、入力欄の中でも効かせる。ダイアログを開いている間は動かさない。
   // 画像ビューアを開いている間は、ビューアが先に受けて止める。
-  const historyBlocked = settingsOpen || confirmLoadAll || renaming !== null || deleting !== null;
+  const historyBlocked =
+    settingsOpen || helpOpen || confirmLoadAll || renaming !== null || deleting !== null;
   useEffect(() => {
     const move = (delta: number) => {
       if (!historyBlocked) goHistory(historyIndex + delta);
@@ -310,16 +314,26 @@ export default function App({ initialSettings }: Props) {
   }, [goHistory, historyIndex, historyBlocked]);
 
   // Ctrl + L で、一覧では検索バーへフォーカスを移して検索語をすべて選ぶ。ノートの画面では手前の
-  // 一覧へ戻り、同じく検索バーの検索語を選ぶ。入力欄や編集画面の中でも効かせる。
+  // 一覧へ戻り、同じく検索バーの検索語を選ぶ。Ctrl + / も、一覧では同じに働く（ノートの画面では
+  // 本文の中を探すので、DetailPanel が受ける）。Ctrl + ? でキー操作の一覧を開く。
+  // 入力欄や編集画面の中でも効かせる。
   // ダイアログや画像ビューアが重なっている間は、そちらの操作を邪魔しないよう動かさない。
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
-      const ctrlL = e.ctrlKey && !e.altKey && !e.shiftKey && !e.metaKey && e.key.toLowerCase() === "l";
-      if (!ctrlL || e.isComposing) return;
+      if (!e.ctrlKey || e.altKey || e.metaKey || e.isComposing) return;
+      // ? は Shift を押しながら打つ。
+      const help = e.key === "?";
+      const ctrlL = !e.shiftKey && e.key.toLowerCase() === "l";
+      const find = !e.shiftKey && e.key === "/" && detailPath === null;
+      if (!help && !ctrlL && !find) return;
       e.preventDefault();
       // ノートの画面自身も aria-modal の画面なので、それより多ければ何かが重なっている。
       const screens = document.querySelectorAll('[role="dialog"][aria-modal="true"]').length;
       if (screens > (detailPath === null ? 0 : 1)) return;
+      if (help) {
+        setHelpOpen(true);
+        return;
+      }
       if (detailPath === null) {
         setSelectSignal((n) => n + 1);
         return;
@@ -529,6 +543,7 @@ export default function App({ initialSettings }: Props) {
           onChooseFolder={() => void library.chooseFolder()}
           onShowLoadMore={() => setLoadMoreBannerOpen(true)}
           onCancelLoadMore={() => void library.cancelLoadMore()}
+          onOpenHelp={() => setHelpOpen(true)}
           onOpenSettings={() => setSettingsOpen(true)}
         />
       </header>
@@ -706,6 +721,7 @@ export default function App({ initialSettings }: Props) {
         />
       )}
 
+      {helpOpen && <KeyHelpDialog onClose={closeHelp} />}
     </div>
   );
 }

@@ -29,6 +29,9 @@
  *
  * フッターには本文の文字数を表示する。
  *
+ * Ctrl + / で、ヘッダーのすぐ下に本文の中を探す入力欄（FindBar）を出す。Esc はまずこの欄を閉じ、
+ * もう一度押すと一覧へ戻る。
+ *
  * 本文中の画像をクリックすると、画像ビューアをこの上に重ねて開く。画像はノートでは
  * ないので履歴には積まず、ビューアを閉じればそのまま同じ位置の本文へ戻る。
  */
@@ -37,10 +40,12 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } fr
 import { DocumentPlusIcon, MapPinIcon, PencilIcon, TrashIcon } from "@heroicons/react/20/solid";
 import type { Entry, RelatedPage } from "../api/taggo";
 import type { NavHistory, ScrollSpot } from "../hooks/useNavHistory";
+import type { FindStatus } from "../editor/find";
 import { NoteEditor, type EditorHandle } from "../editor/NoteEditor";
 import type { Heading } from "../editor/outline";
 import { keepAligned } from "../keepAligned";
 import { Button, ICON_BUTTON } from "./Button";
+import { FindBar } from "./FindBar";
 import { HistoryNav } from "./HistoryNav";
 import { ImagePreview } from "./ImagePreview";
 import {
@@ -117,10 +122,14 @@ export function DetailPanel({
   const [charCount, setCharCount] = useState<number | null>(null);
   // 目次に出す本文の見出し。文字数と同じく、本文が無い間は null。
   const [headings, setHeadings] = useState<Heading[] | null>(null);
+  // 本文の中を探す入力欄。Ctrl + / を押すたびに増やし、0 なら出さない。
+  const [findSignal, setFindSignal] = useState(0);
+  const [findStatus, setFindStatus] = useState<FindStatus>({ current: 0, total: 0 });
 
-  // 別のノートへ移ったら、前のノートの画像は閉じ、文字数と見出しも数え直す。
+  // 別のノートへ移ったら、前のノートの画像と探す欄は閉じ、文字数と見出しも数え直す。
   useEffect(() => {
     setImage(null);
+    setFindSignal(0);
     setCharCount(null);
     setHeadings(null);
   }, [entry.path]);
@@ -149,16 +158,6 @@ export function DetailPanel({
       follow.current.onFollowTag(page.tag);
     }
   }, []);
-
-  // Esc で一覧へ戻る。画像ビューアを開いている間は、ビューアが先に受けて止める。
-  // 本文の入力補完を閉じるなど、エディタが使った Esc では戻らない。
-  useEffect(() => {
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === "Escape" && !e.defaultPrevented) onClose();
-    };
-    window.addEventListener("keydown", onKeyDown);
-    return () => window.removeEventListener("keydown", onKeyDown);
-  }, [onClose]);
 
   const contentRef = useRef<HTMLDivElement>(null);
 
@@ -246,6 +245,43 @@ export function DetailPanel({
     return () => trackSpot(null);
   }, [trackSpot]);
 
+  // Ctrl + / で、本文の中を探す入力欄を出す。入力欄や編集画面の中でも効かせる。本文の無いページと、
+  // ダイアログや画像ビューアが重なっている間は何もしない。
+  const missing = entry.missing ?? false;
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key !== "/" || !e.ctrlKey || e.altKey || e.shiftKey || e.metaKey || e.isComposing) return;
+      e.preventDefault();
+      if (missing || !bodyReady.current) return;
+      if (document.querySelectorAll('[role="dialog"][aria-modal="true"]').length > 1) return;
+      pendingSpot.current = null;
+      setFindSignal((n) => n + 1);
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [missing]);
+
+  // 探す欄を閉じ、フォーカスを本文へ戻す。本文にカーソルを置かずに探していて見つからなければ、
+  // この画面に戻すだけにする（開いた直後と同じく、どこにもカーソルの無い状態）。
+  const closeFind = useCallback(() => {
+    setFindSignal(0);
+    if (!editorRef.current?.endFind()) rootRef.current?.focus({ preventScroll: true });
+  }, []);
+
+  // Esc で、探す欄を出していればそれを閉じ、出していなければ一覧へ戻る。画像ビューアを開いている間は、
+  // ビューアが先に受けて止める。本文の入力補完を閉じるなど、エディタが使った Esc と、日本語入力の
+  // 変換を取り消す Esc では動かさない。
+  const finding = findSignal > 0;
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key !== "Escape" || e.defaultPrevented || e.isComposing) return;
+      if (finding) closeFind();
+      else onClose();
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [finding, closeFind, onClose]);
+
   // 目次から、見出しや関連ページのグループへ移る。前の位置に合わせる途中なら、そちらはやめる。
   const jumpToHeading = ({ pos }: Heading) => {
     pendingSpot.current = null;
@@ -317,52 +353,65 @@ export function DetailPanel({
             onGroup={jumpToGroup}
           />
 
-          {/* ---- 本文 ---- */}
-          <div
-            ref={contentRef}
-            // キー操作で移った関連ページのカードの、フォーカスの印が端で切れないよう、少し空けて止める。
-            className="min-w-0 flex-1 scroll-py-2 overflow-auto"
-          >
+          {/* ---- 本文。探す欄は本文と左右の端をそろえて上に置き、スクロールさせない ---- */}
+          <div className="flex min-w-0 flex-1 flex-col">
+            {finding && (
+              <FindBar
+                signal={findSignal}
+                status={findStatus}
+                onStart={() => editorRef.current?.startFind(contentRef.current?.getBoundingClientRect().top ?? 0) ?? ""}
+                onFind={(query) => editorRef.current?.find(query)}
+                onStep={(delta) => editorRef.current?.findStep(delta)}
+                onClose={closeFind}
+              />
+            )}
             <div
-              // 関連ページのグリッドは本文より広く取り、カードを横に多く並べる。
-              className="mx-auto flex min-h-full max-w-243 flex-col items-center px-5 pt-4 pb-8"
+              ref={contentRef}
+              // キー操作で移った関連ページのカードの、フォーカスの印が端で切れないよう、少し空けて止める。
+              className="min-h-0 flex-1 scroll-py-2 overflow-auto"
             >
-              {/* 本文の 1 行が長くなりすぎないよう、横幅は本文の最大幅
-                  （全角 38 文字 = 18px × 38 = 42.75rem = 171）で止める。 */}
-              <div className="w-full max-w-171">
-                {entry.missing ? (
-                  <MissingPageNotice entry={entry} onCreate={onCreatePage} />
-                ) : (
-                  <NoteEditor
-                    entry={entry}
-                    onFollowLink={onFollowLink}
-                    missingLinks={missingLinks}
-                    onFollowTag={onFollowTag}
-                    missingTags={missingTags}
-                    onOpenImage={openImage}
-                    onError={onError}
-                    onLoaded={handleBodyLoaded}
-                    onBodyChange={countBody}
-                    onOutlineChange={setHeadings}
-                    onExitBottom={enterRelated}
-                    focusEndSignal={focusEndSignal}
-                    ref={editorRef}
-                  />
+              <div
+                // 関連ページのグリッドは本文より広く取り、カードを横に多く並べる。
+                className="mx-auto flex min-h-full max-w-243 flex-col items-center px-5 pt-4 pb-8"
+              >
+                {/* 本文の 1 行が長くなりすぎないよう、横幅は本文の最大幅
+                    （全角 38 文字 = 18px × 38 = 42.75rem = 171）で止める。 */}
+                <div className="w-full max-w-171">
+                  {entry.missing ? (
+                    <MissingPageNotice entry={entry} onCreate={onCreatePage} />
+                  ) : (
+                    <NoteEditor
+                      entry={entry}
+                      onFollowLink={onFollowLink}
+                      missingLinks={missingLinks}
+                      onFollowTag={onFollowTag}
+                      missingTags={missingTags}
+                      onOpenImage={openImage}
+                      onError={onError}
+                      onLoaded={handleBodyLoaded}
+                      onBodyChange={countBody}
+                      onOutlineChange={setHeadings}
+                      onFindChange={setFindStatus}
+                      onExitBottom={enterRelated}
+                      focusEndSignal={focusEndSignal}
+                      ref={editorRef}
+                    />
+                  )}
+                </div>
+                {/* 関連ページは本文の下にグリッドで並べ、本文と一緒にスクロールする。
+                    読み込み中は出さず、「無い」表示が一瞬出るのを避ける。 */}
+                {related && (
+                  <aside ref={relatedRef} className="mt-14 w-full border-t border-line pt-6" aria-label="関連ページ">
+                    <RelatedPages
+                      related={related}
+                      pageName={entry.name.slice(0, entry.name.length - entry.ext.length)}
+                      onOpen={openRelated}
+                      onFollowTag={followTag}
+                      onExitTop={leaveRelated}
+                    />
+                  </aside>
                 )}
               </div>
-              {/* 関連ページは本文の下にグリッドで並べ、本文と一緒にスクロールする。
-                  読み込み中は出さず、「無い」表示が一瞬出るのを避ける。 */}
-              {related && (
-                <aside ref={relatedRef} className="mt-14 w-full border-t border-line pt-6" aria-label="関連ページ">
-                  <RelatedPages
-                    related={related}
-                    pageName={entry.name.slice(0, entry.name.length - entry.ext.length)}
-                    onOpen={openRelated}
-                    onFollowTag={followTag}
-                    onExitTop={leaveRelated}
-                  />
-                </aside>
-              )}
             </div>
           </div>
         </div>

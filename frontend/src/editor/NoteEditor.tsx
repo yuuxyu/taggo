@@ -32,6 +32,7 @@ import {
   type HostRef,
 } from "./host";
 import { emacsKeys } from "./emacsKeys";
+import { endFind, findField, findStatus, findStep, findText, type FindStatus } from "./find";
 import { livePreview } from "./livePreview";
 import { outlineOf, type Heading } from "./outline";
 import { markupHelpers } from "./markup";
@@ -39,8 +40,8 @@ import { imagePaste, PENDING_IMAGE_RE } from "./pasteImage";
 import { markdownSyntax } from "./syntax";
 import { editorTheme } from "./theme";
 
-/** 画面全体の「戻る／進む」（App）に使うので、編集画面では割り当てないキー。 */
-const HISTORY_KEYS = new Set(["Alt-ArrowLeft", "Alt-ArrowRight", "Mod-[", "Mod-]"]);
+/** 画面全体の「戻る／進む」と「探す」（App）に使うので、編集画面では割り当てないキー。 */
+const SCREEN_KEYS = new Set(["Alt-ArrowLeft", "Alt-ArrowRight", "Mod-[", "Mod-]", "Mod-/"]);
 
 /** Enter / Ctrl + M を、本文へカーソルを置くのではなく、それ自身の働きに使う要素。 */
 const INTERACTIVE =
@@ -79,6 +80,8 @@ interface Props {
   onBodyChange?: (body: string) => void;
   /** 本文の見出しが変わりうるたびに、少し間を置いて呼ぶ。目次に使う。 */
   onOutlineChange?: (headings: Heading[]) => void;
+  /** 本文の中を探した結果の件数や、今いる場所が変わるたびに呼ぶ。 */
+  onFindChange?: (status: FindStatus) => void;
   /**
    * 本文の末尾で Ctrl + N を押したときに、本文の下（関連ページ）へフォーカスを移す。
    * 移す先が無ければ false を返す。
@@ -98,6 +101,21 @@ export interface EditorHandle {
   lineTop: (pos: number) => number | null;
   /** ウィンドウの中の高さ y にある行と、その上端から y までのずれ。y が本文より下なら null。 */
   lineAt: (y: number) => { pos: number; offset: number } | null;
+  /**
+   * 本文の中を探し始める。カーソルか、カーソルが無ければウィンドウの中の高さ top にある行から先を探す。
+   * 1 行の中で文字を選んでいれば、それを返す（そのまま探す語にできるように）。
+   */
+  startFind: (top: number) => string;
+  /** 探す語を変えて、見つけた場所へ移る。 */
+  find: (query: string) => void;
+  /** 次（1）か前（-1）の、一致した場所へ移る。 */
+  findStep: (delta: 1 | -1) => void;
+  /**
+   * 探すのをやめる。見つけた場所があればそのすぐ後ろへ、無ければ探す前にカーソルがあったところへ戻る。
+   * 本文を書いている途中なら、カーソルは動かさない。どれでもなければ（読んでいただけで、
+   * 見つからなかったなら）フォーカスは移さず、false を返す。
+   */
+  endFind: () => boolean;
 }
 
 /** 開いているノート 1 つぶんの、保存のための状態。ノートを読み込むたびに作り直す。 */
@@ -203,6 +221,7 @@ export function NoteEditor({
   onLoaded,
   onBodyChange,
   onOutlineChange,
+  onFindChange,
   onExitBottom,
   focusEndSignal = 0,
   ref,
@@ -240,8 +259,8 @@ export function NoteEditor({
   else hostRef.current = { current: host };
 
   // 呼び出し側から渡される関数は描くたびに変わるので、最新のものを ref から呼ぶ。
-  const callbacks = useRef({ onError, onLoaded, onBodyChange, onOutlineChange });
-  callbacks.current = { onError, onLoaded, onBodyChange, onOutlineChange };
+  const callbacks = useRef({ onError, onLoaded, onBodyChange, onOutlineChange, onFindChange });
+  callbacks.current = { onError, onLoaded, onBodyChange, onOutlineChange, onFindChange };
 
   /** 今の本文と見出しを画面へ知らせる。見出しは、構文木が末尾まで届いてから知らせる。 */
   const reportBody = (view: EditorView) => {
@@ -381,8 +400,9 @@ export function NoteEditor({
       completions(),
       keymap.of([
         ...closeBracketsKeymap,
-        // Alt + 左右と Ctrl + [ / ]（既定では字下げ）は、画面全体の「戻る／進む」に使う。
-        ...defaultKeymap.filter((b) => !HISTORY_KEYS.has(b.key ?? "")),
+        // Alt + 左右と Ctrl + [ / ]（既定では字下げ）は「戻る／進む」に、Ctrl + /（既定では本文への
+        // HTML のコメントの書き込み）は「探す」に使う。
+        ...defaultKeymap.filter((b) => !SCREEN_KEYS.has(b.key ?? "")),
         ...historyKeymap,
         indentWithTab,
       ]),
@@ -395,6 +415,9 @@ export function NoteEditor({
       imagePaste(),
       editorTheme(),
       EditorView.updateListener.of((u) => {
+        if (u.startState.field(findField) !== u.state.field(findField)) {
+          callbacks.current.onFindChange?.(findStatus(u.state));
+        }
         if (!u.docChanged) return;
         if (!u.transactions.some((tr) => tr.annotation(fromDisk))) {
           window.clearTimeout(saveTimer.current);
@@ -551,20 +574,48 @@ export function NoteEditor({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [focusEndSignal]);
 
-  useImperativeHandle(ref, () => ({
-    lineTop: (pos) => {
-      const view = viewRef.current;
-      return view && view.documentTop + view.lineBlockAt(Math.min(pos, view.state.doc.length)).top;
-    },
-    lineAt: (y) => {
+  // 本文の中を探し始めたとき、本文にカーソルがあったか。
+  const findFromCursor = useRef(false);
+  useImperativeHandle(ref, () => {
+    const lineAt = (y: number) => {
       const view = viewRef.current;
       if (!view) return null;
       const height = y - view.documentTop;
       if (height >= view.lineBlockAt(view.state.doc.length).bottom) return null;
       const line = view.lineBlockAtHeight(height);
       return { pos: line.from, offset: height - line.top };
-    },
-  }), []);
+    };
+    return {
+      lineTop: (pos) => {
+        const view = viewRef.current;
+        return view && view.documentTop + view.lineBlockAt(Math.min(pos, view.state.doc.length)).top;
+      },
+      lineAt,
+      startFind: (top) => {
+        const view = viewRef.current;
+        if (!view) return "";
+        const { from, to } = view.state.selection.main;
+        findFromCursor.current = view.hasFocus;
+        findText(view, "", view.hasFocus ? from : (lineAt(top)?.pos ?? 0));
+        const picked = view.hasFocus ? view.state.sliceDoc(from, to) : "";
+        return picked.includes("\n") ? "" : picked;
+      },
+      find: (query) => {
+        if (viewRef.current) findText(viewRef.current, query);
+      },
+      findStep: (delta) => {
+        if (viewRef.current) findStep(viewRef.current, delta);
+      },
+      endFind: () => {
+        const view = viewRef.current;
+        if (!view) return false;
+        const found = endFind(view);
+        if (!found && !view.hasFocus && !findFromCursor.current) return false;
+        view.focus();
+        return true;
+      },
+    };
+  }, []);
 
   // ほかのアプリでの保存は、フォルダの監視が更新日時とサイズの変わったエントリとして届けてくる。
   // 自分の保存で届いたものは、保存の結果で覚えた値と同じなので読み直さない。

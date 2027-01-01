@@ -1,9 +1,9 @@
 /**
  * 検索バーの下に置くツールバー。
- * フォルダの選択、並び順の切り替え、読み込み状況の表示、設定の入口をまとめる。
+ * フォルダの選択、並び順の切り替え、読み込み状況の表示、キー操作の一覧と設定の入口をまとめる。
  */
 
-import { Cog6ToothIcon, FolderOpenIcon } from "@heroicons/react/20/solid";
+import { Cog6ToothIcon, FolderOpenIcon, QuestionMarkCircleIcon } from "@heroicons/react/20/solid";
 import type { ScanProgress, SortOrder, Status } from "../api/taggo";
 import { Button } from "./Button";
 
@@ -17,6 +17,8 @@ interface Props {
   onShowLoadMore: () => void;
   /** 続きの読み込みを取りやめる。 */
   onCancelLoadMore: () => void;
+  /** キー操作の一覧を開く。 */
+  onOpenHelp: () => void;
   onOpenSettings: () => void;
 }
 
@@ -43,6 +45,7 @@ export function Toolbar({
   onChooseFolder,
   onShowLoadMore,
   onCancelLoadMore,
+  onOpenHelp,
   onOpenSettings,
 }: Props) {
   const root = status?.root ?? "";
@@ -119,9 +122,19 @@ export function Toolbar({
         </select>
       </label>
 
-      <Button variant="ghost" title="設定" aria-label="設定" onClick={onOpenSettings}>
-        <Cog6ToothIcon className="size-4" aria-hidden="true" />
-      </Button>
+      <div className="flex items-center">
+        <Button
+          variant="ghost"
+          title="キー操作の一覧（Ctrl + ?）"
+          aria-label="キー操作の一覧"
+          onClick={onOpenHelp}
+        >
+          <QuestionMarkCircleIcon className="size-4" aria-hidden="true" />
+        </Button>
+        <Button variant="ghost" title="設定" aria-label="設定" onClick={onOpenSettings}>
+          <Cog6ToothIcon className="size-4" aria-hidden="true" />
+        </Button>
+      </div>
     </div>
   );
 }

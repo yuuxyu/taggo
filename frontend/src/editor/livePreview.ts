@@ -5,6 +5,7 @@
  * `[[タグ]]` やリンクはリンクの色にして、`##` や `**` のような記号は隠す。カーソルがある
  * 行（リンクや強調ならその要素）だけは記号を見せるので、そのまま書き直せる。
  * エディタからフォーカスが外れている間は、すべての記号を隠す。
+ * 本文の中を探している間（find.ts）は、今いる場所も、カーソルがあるときと同じに見せる。
  *
  * 行の中で完結する見た目は、画面に見えている範囲だけを ViewPlugin で作る。表・mermaid・
  * リンクカードのように行ごと置き換えるものは、CodeMirror の決まりで StateField から渡す。
@@ -25,6 +26,7 @@ import type { SyntaxNode } from "@lezer/common";
 import { normalizeTag } from "../bracketTags";
 import { EXTERNAL_LINK, EXTERNAL_LINK_RE, INTERNAL_LINK, MISSING_LINK, noteLink, resolveNotePath } from "../links";
 import { resolveLocalPath } from "../notePath";
+import { findField, foundAt } from "./find";
 import {
   focusedField,
   followHref,
@@ -95,16 +97,16 @@ function bareUrlEnd(state: EditorState, to: number): number {
   return end;
 }
 
-/** 記号を見せるか（カーソルがかかっているか）を調べる。 */
+/** 記号を見せるか（カーソルか、本文の中を探して見つけた場所がかかっているか）を調べる。 */
 function revealer(state: EditorState) {
-  const focused = state.field(focusedField);
-  const ranges = state.selection.ranges;
+  const ranges: { from: number; to: number }[] = state.field(focusedField) ? [...state.selection.ranges] : [];
+  const found = foundAt(state);
+  if (found) ranges.push(found);
   return {
     /** from〜to にカーソル（選択範囲）がかかっているか。 */
-    range: (from: number, to: number) => focused && ranges.some((r) => r.from <= to && r.to >= from),
+    range: (from: number, to: number) => ranges.some((r) => r.from <= to && r.to >= from),
     /** pos の行にカーソルがあるか。 */
     line: (pos: number) => {
-      if (!focused) return false;
       const line = state.doc.lineAt(pos);
       return ranges.some((r) => r.from <= line.to && r.to >= line.from);
     },
@@ -437,6 +439,7 @@ const inlinePlugin = ViewPlugin.fromClass(
         u.docChanged ||
         u.viewportChanged ||
         u.selectionSet ||
+        foundAt(u.startState) !== foundAt(u.state) ||
         syntaxTree(u.startState) !== syntaxTree(u.state) ||
         u.transactions.some((tr) => tr.effects.some((e) => e.is(refreshDecorations) || e.is(setFocused)))
       ) {
@@ -541,6 +544,7 @@ const blockField = StateField.define<Blocks>({
     if (
       candidates !== value.candidates ||
       tr.selection ||
+      foundAt(tr.startState) !== foundAt(tr.state) ||
       tr.effects.some((e) => e.is(refreshDecorations) || e.is(setFocused))
     ) {
       return { candidates, decorations: buildBlocks(tr.state, candidates) };
@@ -682,5 +686,5 @@ export const followAtCursor: Command = (view) => {
 
 /** ライブプレビュー一式。 */
 export function livePreview() {
-  return [inlinePlugin, blockField, blockKeys, clickHandler];
+  return [findField, inlinePlugin, blockField, blockKeys, clickHandler];
 }
