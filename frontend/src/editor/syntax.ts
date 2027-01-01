@@ -7,6 +7,8 @@
 
 import { markdown, markdownLanguage } from "@codemirror/lang-markdown";
 import { languages } from "@codemirror/language-data";
+import type { Text } from "@codemirror/state";
+import type { SyntaxNode } from "@lezer/common";
 import { tags } from "@lezer/highlight";
 import type { MarkdownConfig } from "@lezer/markdown";
 import { normalizeTag } from "../bracketTags";
@@ -14,6 +16,20 @@ import { normalizeTag } from "../bracketTags";
 const OPEN_BRACKET = 91; // [
 const CLOSE_BRACKET = 93; // ]
 const NEWLINE = 10;
+
+/** URL か `<URL>` だけの行（前後の空白を除いたもの）。中の URL を 1 つ目の組で取り出す。 */
+export const BARE_URL_RE = /^<?(https?:\/\/[^\s<>]+)>?$/i;
+
+/**
+ * URL だけの行のすぐ下に `---` を書いたところか。Markdown では URL を文字とする見出しになるが、
+ * 空行をはさんで書いたときと同じに、見出しではなく、リンクカードと区切り線として扱う。
+ */
+export function isRuleBelowUrls(doc: Text, node: SyntaxNode): boolean {
+  const underline = node.name === "SetextHeading2" ? node.getChild("HeaderMark") : null;
+  if (!underline) return false;
+  const lines = doc.sliceString(node.from, underline.from).trim().split("\n");
+  return lines.every((line) => BARE_URL_RE.test(line.trim()));
+}
 
 /** `[[タグ]]` を BracketTag（両端の `[[` `]]` は BracketTagMark）として読む。 */
 const bracketTags: MarkdownConfig = {

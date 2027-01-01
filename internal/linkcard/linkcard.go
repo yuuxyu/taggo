@@ -5,6 +5,8 @@
 // YouTube と X は、それぞれが公開している oEmbed を使う。X のページは
 // ブラウザ以外に OGP を返さず、YouTube は地域によって同意画面へ飛ばされるため、
 // HTML を読むより oEmbed のほうが確実に情報を取れる。
+// X のプロフィールは oEmbed でも名前や画像が分からないので、oEmbed が案内する
+// 埋め込み用のタイムラインのページから読む。
 //
 // 取得先は外部の公開サーバーに限る。本文に書かれた URL を手掛かりに、
 // 手元のネットワーク内の機器へリクエストを送らせないため。
@@ -21,6 +23,9 @@ import (
 	"net/http"
 	"net/netip"
 	"net/url"
+	"path"
+	"regexp"
+	"slices"
 	"strings"
 	"sync"
 	"syscall"
@@ -44,11 +49,11 @@ type Preview struct {
 	URL string `json:"url"`
 	// Kind は KindPage / KindYouTube / KindX のいずれか。
 	Kind string `json:"kind"`
-	// Title はページの題名。X では投稿者の表示名。
+	// Title はページの題名。X では、投稿者かプロフィールの持ち主の表示名。
 	Title string `json:"title"`
-	// Description はページの説明。X では投稿の本文。
+	// Description はページの説明。X では、投稿の本文かプロフィールの自己紹介。
 	Description string `json:"description,omitempty"`
-	// Image はサムネイル画像の絶対 URL。
+	// Image はサムネイル画像の絶対 URL。X のプロフィールではアイコン。X の投稿には付かない。
 	Image string `json:"image,omitempty"`
 	// SiteName はサイト名。
 	SiteName string `json:"siteName,omitempty"`
@@ -59,6 +64,9 @@ type Preview struct {
 const (
 	// maxBody は読み込む HTML の上限。OGP はページの先頭近くにあるので、先頭だけ読めば足りる。
 	maxBody = 1 << 20
+	// maxTimeline は読み込む X のタイムラインのページの上限。最近の投稿が 100 件ほど入っていて、
+	// 途中で切れると読めないので、大きめに取る。
+	maxTimeline = 8 << 20
 	// maxDescription は説明文を切り詰める文字数。カードでは数行しか出さない。
 	maxDescription = 300
 	// maxCache はキャッシュに持つ URL の数の上限。
@@ -75,7 +83,18 @@ const (
 const (
 	youtubeOEmbed = "https://www.youtube.com/oembed"
 	xOEmbed       = "https://publish.twitter.com/oembed"
+	// xTimeline の後ろに @ を除いた ID を付けると、ほかのサイトに埋め込むためのタイムラインのページになる。
+	xTimeline = "https://syndication.twitter.com/srv/timeline-profile/screen-name/"
 )
+
+// xHandle は X の ID（@ を除く）として使える文字の並び。
+var xHandle = regexp.MustCompile(`^[A-Za-z0-9_]{1,15}$`)
+
+// xPages は、x.com の直下にあってプロフィールではないページ。
+var xPages = []string{
+	"compose", "download", "explore", "home", "i", "jobs", "login", "logout", "messages",
+	"notifications", "privacy", "search", "settings", "signup", "tos",
+}
 
 // ErrBlockedAddress は、取得先が外部の公開アドレスでないときに返る。
 var ErrBlockedAddress = errors.New("ローカルネットワークのアドレスには接続しません")
@@ -85,6 +104,7 @@ type Client struct {
 	http          *http.Client
 	youtubeOEmbed string
 	xOEmbed       string
+	xTimeline     string
 	now           func() time.Time
 
 	group singleflight.Group
@@ -127,14 +147,15 @@ func New() *Client {
 		Transport:     transport,
 		Timeout:       15 * time.Second,
 		CheckRedirect: checkRedirect,
-	}, youtubeOEmbed, xOEmbed)
+	}, youtubeOEmbed, xOEmbed, xTimeline)
 }
 
-func newClient(hc *http.Client, youtube, x string) *Client {
+func newClient(hc *http.Client, youtube, x, timeline string) *Client {
 	return &Client{
 		http:          hc,
 		youtubeOEmbed: youtube,
 		xOEmbed:       x,
+		xTimeline:     timeline,
 		now:           time.Now,
 		cache:         make(map[string]cached),
 	}
@@ -226,6 +247,7 @@ func (c *Client) store(key string, p *Preview, err error) {
 }
 
 func (c *Client) fetch(ctx context.Context, u *url.URL) (*Preview, error) {
+	handle := xProfile(u)
 	switch {
 	case isYouTube(u):
 		p, err := c.fetchYouTube(ctx, u)
@@ -236,6 +258,8 @@ func (c *Client) fetch(ctx context.Context, u *url.URL) (*Preview, error) {
 		return c.fetchPage(ctx, u)
 	case isXPost(u):
 		return c.fetchX(ctx, u)
+	case handle != "":
+		return c.fetchXProfile(ctx, u, handle)
 	default:
 		return c.fetchPage(ctx, u)
 	}
@@ -258,35 +282,57 @@ func isYouTube(u *url.URL) bool {
 	return false
 }
 
-// isXPost は、X（Twitter）の個別の投稿を指す URL かどうかを返す。
-// oEmbed で本文が取れるのは投稿だけなので、プロフィールなどは対象にしない。
-func isXPost(u *url.URL) bool {
+// xPath は、X（Twitter）の URL のパスを / で区切って返す。X の URL でなければ nil。
+func xPath(u *url.URL) []string {
 	switch hostOf(u) {
 	case "x.com", "twitter.com":
-	default:
-		return false
+		return strings.Split(strings.Trim(u.Path, "/"), "/")
 	}
-	parts := strings.Split(strings.Trim(u.Path, "/"), "/")
+	return nil
+}
+
+// isXPost は、X の個別の投稿を指す URL かどうかを返す。
+func isXPost(u *url.URL) bool {
+	parts := xPath(u)
 	return len(parts) >= 3 && parts[1] == "status" && parts[2] != ""
+}
+
+// xProfile は、X のプロフィールを指す URL なら、その ID（@ を除く）を返す。違えば空を返す。
+func xProfile(u *url.URL) string {
+	parts := xPath(u)
+	if len(parts) != 1 || !xHandle.MatchString(parts[0]) || slices.Contains(xPages, strings.ToLower(parts[0])) {
+		return ""
+	}
+	return parts[0]
+}
+
+// get は target へ query を付けて GET し、本体を返す。呼び出し側で閉じる。
+func (c *Client) get(ctx context.Context, target string, query url.Values, accept string) (io.ReadCloser, error) {
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, target+"?"+query.Encode(), nil)
+	if err != nil {
+		return nil, err
+	}
+	req.Header.Set("User-Agent", userAgent)
+	req.Header.Set("Accept", accept)
+	resp, err := c.http.Do(req)
+	if err != nil {
+		return nil, err
+	}
+	if resp.StatusCode != http.StatusOK {
+		resp.Body.Close()
+		return nil, fmt.Errorf("埋め込み用の情報の取得に失敗しました: %s", resp.Status)
+	}
+	return resp.Body, nil
 }
 
 // getJSON は endpoint へ query を付けて GET し、JSON を v へ読み込む。
 func (c *Client) getJSON(ctx context.Context, endpoint string, query url.Values, v any) error {
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, endpoint+"?"+query.Encode(), nil)
+	body, err := c.get(ctx, endpoint, query, "application/json")
 	if err != nil {
 		return err
 	}
-	req.Header.Set("User-Agent", userAgent)
-	req.Header.Set("Accept", "application/json")
-	resp, err := c.http.Do(req)
-	if err != nil {
-		return err
-	}
-	defer resp.Body.Close()
-	if resp.StatusCode != http.StatusOK {
-		return fmt.Errorf("oEmbed の取得に失敗しました: %s", resp.Status)
-	}
-	return json.NewDecoder(io.LimitReader(resp.Body, maxBody)).Decode(v)
+	defer body.Close()
+	return json.NewDecoder(io.LimitReader(body, maxBody)).Decode(v)
 }
 
 func (c *Client) fetchYouTube(ctx context.Context, u *url.URL) (*Preview, error) {
@@ -383,6 +429,114 @@ func (c *Client) fetchX(ctx context.Context, u *url.URL) (*Preview, error) {
 		SiteName:    "X",
 		Author:      author,
 	}, nil
+}
+
+// xUser は、埋め込み用のタイムラインに入っている、投稿者の情報。
+type xUser struct {
+	Name        string `json:"name"`
+	ScreenName  string `json:"screen_name"`
+	Description string `json:"description"`
+	Image       string `json:"profile_image_url_https"`
+	Entities    struct {
+		Description struct {
+			URLs []struct {
+				URL     string `json:"url"`
+				Display string `json:"display_url"`
+			} `json:"urls"`
+		} `json:"description"`
+	} `json:"entities"`
+}
+
+// fetchXProfile は、X のプロフィールの表示名・自己紹介・アイコンを、埋め込み用のタイムラインから読む。
+//
+// このページは続けて取ると断られる（429）ことがある。投稿が 1 件も無い人や非公開の人も読めない。
+// 読めなければエラーを返し、カードにせずただのリンクを出させる。
+func (c *Client) fetchXProfile(ctx context.Context, u *url.URL, handle string) (*Preview, error) {
+	body, err := c.get(ctx, c.xTimeline+handle, url.Values{"dnt": {"true"}, "lang": {"ja"}}, "text/html")
+	if err != nil {
+		return nil, err
+	}
+	defer body.Close()
+
+	var data struct {
+		Props struct {
+			PageProps struct {
+				Timeline struct {
+					Entries []struct {
+						Content struct {
+							Tweet struct {
+								User xUser `json:"user"`
+							} `json:"tweet"`
+						} `json:"content"`
+					} `json:"entries"`
+				} `json:"timeline"`
+			} `json:"pageProps"`
+		} `json:"props"`
+	}
+	if err := json.Unmarshal(nextData(io.LimitReader(body, maxTimeline)), &data); err != nil {
+		return nil, fmt.Errorf("プロフィールを読めません: %w", err)
+	}
+	for _, e := range data.Props.PageProps.Timeline.Entries {
+		user := e.Content.Tweet.User
+		// ほかの人の投稿が混ざっていても、取り違えない。
+		if !strings.EqualFold(user.ScreenName, handle) {
+			continue
+		}
+		text := user.Description
+		for _, link := range user.Entities.Description.URLs {
+			// 自己紹介の中のリンクは短縮 URL で入っているので、画面に出る形へ戻す。
+			text = strings.ReplaceAll(text, link.URL, link.Display)
+		}
+		return &Preview{
+			URL:         u.String(),
+			Kind:        KindX,
+			Title:       clean(first(user.Name, user.ScreenName)),
+			Description: truncate(strings.TrimSpace(text), maxDescription),
+			Image:       c.largestIcon(ctx, absoluteURL(u, user.Image)),
+			SiteName:    "X",
+			Author:      "@" + user.ScreenName,
+		}, nil
+	}
+	return nil, errors.New("プロフィールが見つかりません")
+}
+
+// largestIcon は、X のアイコンの 400×400 の画像の URL を返す。
+// タイムラインに入っている _normal は 48×48 で、カードに出すと荒い。
+func (c *Client) largestIcon(ctx context.Context, image string) string {
+	ext := path.Ext(image)
+	base, ok := strings.CutSuffix(image, "_normal"+ext)
+	if !ok {
+		return image
+	}
+	ctx, cancel := context.WithTimeout(ctx, thumbnailTimeout)
+	defer cancel()
+	if large := base + "_400x400" + ext; c.exists(ctx, large) {
+		return large
+	}
+	return image
+}
+
+// nextData は、HTML の <script id="__NEXT_DATA__"> の中身（ページの元になる JSON）を返す。
+func nextData(r io.Reader) []byte {
+	z := html.NewTokenizer(r)
+	for {
+		switch z.Next() {
+		case html.ErrorToken:
+			return nil
+		case html.StartTagToken:
+			name, more := z.TagName()
+			if string(name) != "script" {
+				continue
+			}
+			for more {
+				var k, v []byte
+				if k, v, more = z.TagAttr(); string(k) == "id" && string(v) == "__NEXT_DATA__" {
+					z.Next()
+					return z.Raw()
+				}
+			}
+		}
+	}
 }
 
 // tweetText は、oEmbed が返す埋め込み用 HTML から投稿の本文を取り出す。

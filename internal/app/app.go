@@ -405,7 +405,7 @@ func (a *App) RelatedPages(path string) store.Related {
 	return a.store.Related(a.pageAt(path))
 }
 
-// LinkPreview は、Markdown 本文に URL だけを書いた段落をリンクカードにするための
+// LinkPreview は、Markdown 本文に URL だけを書いた行をリンクカードにするための
 // タイトルや画像を、リンク先から取得して返す。
 //
 // 通信の方針の例外で、ノートを開いただけで外部へ通信する。

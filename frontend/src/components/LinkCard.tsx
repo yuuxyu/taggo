@@ -2,7 +2,7 @@
  * Markdown 本文に URL だけを書いた行を、リンク先の OGP をもとにしたカードとして描く。
  *
  * 取得は Go 側で行う（WebView からは CORS で他サイトの HTML を読めないため）。
- * YouTube は動画のサムネイルを上に置き、X は投稿の本文を主役に、
+ * YouTube は動画のサムネイルを上に置き、X は投稿の本文（プロフィールなら自己紹介とアイコン）を主役に、
  * それ以外のページはタイトル・説明・画像を横に並べる。
  *
  * 取得できなかったときは、カードにせずただのリンクを出す。
@@ -114,15 +114,19 @@ function YouTubeCard({ preview }: { preview: LinkPreview }) {
 
 function XCard({ preview }: { preview: LinkPreview }) {
   return (
-    <Frame url={preview.url} className="flex-col gap-2 px-4 py-3">
-      <span className="flex min-w-0 items-baseline gap-1.5">
-        <span className="truncate text-sm font-semibold">{preview.title}</span>
-        {preview.author && <span className="truncate text-xs text-ink-muted">{preview.author}</span>}
+    <Frame url={preview.url} className="gap-4 px-4 py-3">
+      {/* 画像があるのはプロフィールだけ。アイコンなので、X と同じく丸く切り抜く。 */}
+      {preview.image && <Thumbnail src={preview.image} className="size-20 shrink-0 rounded-full bg-sunken" />}
+      <span className="flex min-w-0 flex-1 flex-col gap-2">
+        <span className="flex min-w-0 items-baseline gap-1.5">
+          <span className="truncate text-sm font-semibold">{preview.title}</span>
+          {preview.author && <span className="truncate text-xs text-ink-muted">{preview.author}</span>}
+        </span>
+        {preview.description && (
+          <span className="line-clamp-6 text-sm leading-relaxed whitespace-pre-wrap">{preview.description}</span>
+        )}
+        <Site name={preview.siteName} />
       </span>
-      {preview.description && (
-        <span className="line-clamp-6 text-sm leading-relaxed whitespace-pre-wrap">{preview.description}</span>
-      )}
-      <Site name={preview.siteName} />
     </Frame>
   );
 }

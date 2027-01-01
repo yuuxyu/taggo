@@ -16,9 +16,9 @@ import (
 )
 
 // newTestClient は、ローカルのテストサーバーへ接続できるクライアントを返す。
-// oEmbed の問い合わせ先もテストサーバーへ向ける。
+// oEmbed と X のタイムラインの問い合わせ先も、テストサーバーへ向ける。
 func newTestClient(srv *httptest.Server) *Client {
-	return newClient(srv.Client(), srv.URL+"/youtube-oembed", srv.URL+"/x-oembed")
+	return newClient(srv.Client(), srv.URL+"/youtube-oembed", srv.URL+"/x-oembed", srv.URL+"/x-timeline/")
 }
 
 func TestFetchPageReadsOGP(t *testing.T) {
@@ -230,6 +230,105 @@ func TestIsXPost(t *testing.T) {
 		u := mustParse(t, raw)
 		if got := isXPost(u); got != want {
 			t.Errorf("isXPost(%q) = %v, want %v", raw, got, want)
+		}
+	}
+}
+
+// timelinePage は、埋め込み用のタイムラインのページを、読むところだけ残してまねたもの。
+func timelinePage(users ...string) string {
+	entries := make([]string, len(users))
+	for i, user := range users {
+		entries[i] = `{"type":"tweet","content":{"tweet":{"text":"投稿 <b>","user":` + user + `}}}`
+	}
+	return `<!doctype html><html><head><title>X</title><script>var a = "<script>";</script></head><body><div id="__next"></div>` +
+		`<script id="__NEXT_DATA__" type="application/json">{"props":{"pageProps":{"timeline":{"entries":[` +
+		strings.Join(entries, ",") + `]}}}}</script></body></html>`
+}
+
+func TestFetchXProfileReadsTimeline(t *testing.T) {
+	for _, tc := range []struct {
+		name     string
+		bigImage bool
+		want     string
+	}{
+		{"大きいアイコンがある", true, "/icon_400x400.jpg"},
+		{"大きいアイコンが無い", false, "/icon_normal.jpg"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var srv *httptest.Server
+			srv = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				switch r.URL.Path {
+				case "/x-timeline/Some_one":
+					w.Header().Set("Content-Type", "text/html")
+					_, _ = w.Write([]byte(timelinePage(
+						`{"name":"別の人","screen_name":"other","profile_image_url_https":"https://example.com/other_normal.jpg"}`,
+						`{"name":"持ち主","screen_name":"some_one","description":"自己紹介 & です\n🎫https://t.co/abc",`+
+							`"profile_image_url_https":"`+srv.URL+`/icon_normal.jpg",`+
+							`"entities":{"description":{"urls":[{"url":"https://t.co/abc","display_url":"example.com/ticket"}]}}}`,
+					)))
+				case "/icon_400x400.jpg":
+					if !tc.bigImage {
+						http.NotFound(w, r)
+					}
+				default:
+					t.Errorf("思わぬ所へ問い合わせた: %s", r.URL.Path)
+				}
+			}))
+			defer srv.Close()
+
+			p, err := newTestClient(srv).Fetch(context.Background(), "https://x.com/Some_one")
+			if err != nil {
+				t.Fatal(err)
+			}
+			want := Preview{
+				URL:         "https://x.com/Some_one",
+				Kind:        KindX,
+				Title:       "持ち主",
+				Description: "自己紹介 & です\n🎫example.com/ticket",
+				Image:       srv.URL + tc.want,
+				SiteName:    "X",
+				Author:      "@some_one",
+			}
+			if *p != want {
+				t.Errorf("got %+v\nwant %+v", *p, want)
+			}
+		})
+	}
+}
+
+// 読めないときは、名前も画像も無いカードを出さずに、ただのリンクへ戻させる。
+func TestFetchXProfileFailsWithoutUser(t *testing.T) {
+	for name, handler := range map[string]http.HandlerFunc{
+		"取りすぎて断られた": func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusTooManyRequests) },
+		"投稿が無い":     func(w http.ResponseWriter, _ *http.Request) { _, _ = w.Write([]byte(timelinePage())) },
+		"形が変わった":    func(w http.ResponseWriter, _ *http.Request) { _, _ = w.Write([]byte(`<html><title>X</title></html>`)) },
+	} {
+		t.Run(name, func(t *testing.T) {
+			srv := httptest.NewServer(handler)
+			defer srv.Close()
+			if p, err := newTestClient(srv).Fetch(context.Background(), "https://x.com/someone"); err == nil {
+				t.Errorf("エラーになるはず: %+v", *p)
+			}
+		})
+	}
+}
+
+func TestXProfile(t *testing.T) {
+	for raw, want := range map[string]string{
+		"https://x.com/someone":               "someone",
+		"https://x.com/some_one_/":            "some_one_",
+		"https://www.twitter.com/someone?s=1": "someone",
+		"https://mobile.twitter.com/someone":  "someone",
+		"https://x.com/":                      "",
+		"https://x.com/home":                  "",
+		"https://x.com/Explore":               "",
+		"https://x.com/someone/status/123":    "",
+		"https://x.com/someone/likes":         "",
+		"https://x.com/name-with-hyphen":      "",
+		"https://example.com/someone":         "",
+	} {
+		if got := xProfile(mustParse(t, raw)); got != want {
+			t.Errorf("xProfile(%q) = %q, want %q", raw, got, want)
 		}
 	}
 }

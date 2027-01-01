@@ -9,6 +9,7 @@ import { ensureSyntaxTree } from "@codemirror/language";
 import type { EditorState } from "@codemirror/state";
 import type { SyntaxNodeRef, Tree } from "@lezer/common";
 import { frontMatterField } from "./host";
+import { isRuleBelowUrls } from "./syntax";
 
 export interface Heading {
   /** 見出しの深さ。1〜6。 */
@@ -79,7 +80,7 @@ export function outlineOf(state: EditorState): Heading[] | null {
     enter: (ref) => {
       if (CONTAINERS.has(ref.name)) return;
       const level = HEADING_RE.exec(ref.name)?.[1];
-      if (level && ref.from >= bodyFrom) {
+      if (level && ref.from >= bodyFrom && !isRuleBelowUrls(state.doc, ref.node)) {
         const text = plainText(state, tree, ref.from, ref.to);
         if (text !== "") out.push({ level: Number(level), text, pos: ref.from });
       }

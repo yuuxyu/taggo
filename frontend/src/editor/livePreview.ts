@@ -12,7 +12,7 @@
  */
 
 import { syntaxTree } from "@codemirror/language";
-import { Prec, StateField, type EditorState, type Range } from "@codemirror/state";
+import { Prec, StateField, type EditorState, type Line, type Range, type Text } from "@codemirror/state";
 import {
   Decoration,
   EditorView,
@@ -22,7 +22,7 @@ import {
   type DecorationSet,
   type ViewUpdate,
 } from "@codemirror/view";
-import type { SyntaxNode } from "@lezer/common";
+import type { SyntaxNode, SyntaxNodeRef } from "@lezer/common";
 import { normalizeTag } from "../bracketTags";
 import { EXTERNAL_LINK, EXTERNAL_LINK_RE, INTERNAL_LINK, MISSING_LINK, noteLink, resolveNotePath } from "../links";
 import { resolveLocalPath } from "../notePath";
@@ -36,6 +36,7 @@ import {
   setFocused,
   type EditorHost,
 } from "./host";
+import { BARE_URL_RE, isRuleBelowUrls } from "./syntax";
 import {
   BulletWidget,
   CheckboxWidget,
@@ -71,9 +72,6 @@ const HIDDEN = Decoration.replace({});
 const BULLET = Decoration.replace({ widget: new BulletWidget() });
 const EXTERNAL_MARK = Decoration.widget({ widget: new ExternalMarkWidget(), side: 1 });
 
-/** URL だけの行（リンクカードにする）。`<…>` で囲んだものも含む。 */
-const BARE_URL_RE = /^<?(https?:\/\/[^\s<>]+)>?$/i;
-
 /**
  * `<…>` で囲まずに書いた URL（GFM の自動リンク）の終わりの位置を返す。
  *
@@ -95,6 +93,23 @@ function bareUrlEnd(state: EditorState, to: number): number {
     if (name === "EmphasisMark" || name === "StrikethroughMark") return to;
   }
   return end;
+}
+
+/**
+ * 表の最後の行を返す。
+ *
+ * Markdown では、表のすぐ下に書いた行は、次の空行まで表の行として読まれる。表の終わりに縦棒の無い行が
+ * 続いていて、その中に URL だけの行があれば、そこから下は表に含めない。
+ */
+function tableEnd(doc: Text, table: SyntaxNode): Line {
+  let last = doc.lineAt(table.to);
+  const head = doc.lineAt(table.from).number + 1;
+  for (let n = last.number; n > head; n--) {
+    const { text } = doc.line(n);
+    if (BARE_URL_RE.test(text.trim())) last = doc.line(n - 1);
+    else if (text.includes("|")) break;
+  }
+  return last;
 }
 
 /** 記号を見せるか（カーソルか、本文の中を探して見つけた場所がかかっているか）を調べる。 */
@@ -171,7 +186,7 @@ function buildInline(view: EditorView): DecorationSet {
   const fmEnd = state.field(frontMatterField);
   const out: Range<Decoration>[] = [];
   const lineClasses = new Map<number, Set<string>>();
-  const seen = new Set<string>();
+  const seen = new Map<string, false | void>();
 
   const addLine = (pos: number, cls: string) => {
     const from = doc.lineAt(pos).from;
@@ -190,6 +205,224 @@ function buildInline(view: EditorView): DecorationSet {
     return pos;
   };
 
+  /** 構文木の要素 1 つに飾りを付ける。from〜to は見えている範囲。中の要素を見ないなら false を返す。 */
+  const decorate = (ref: SyntaxNodeRef, from: number, to: number): false | void => {
+    const node = ref.node;
+    switch (ref.name) {
+      case "ATXHeading1":
+      case "ATXHeading2":
+      case "ATXHeading3":
+      case "ATXHeading4":
+      case "ATXHeading5":
+      case "ATXHeading6": {
+        const line = doc.lineAt(ref.from);
+        addLine(ref.from, HEADING_LINE[Number(ref.name.slice(-1))]);
+        if (reveal.line(ref.from)) return;
+        node.getChildren("HeaderMark").forEach((mark, i) => {
+          if (i === 0) {
+            hide(mark.from, afterSpaces(mark.to, line.to));
+          } else {
+            // 末尾の閉じの # は、前の空白ごと隠す。
+            let start = mark.from;
+            while (start > line.from && /[ \t]/.test(doc.sliceString(start - 1, start))) start--;
+            hide(start, mark.to);
+          }
+        });
+        return;
+      }
+
+      case "SetextHeading1":
+      case "SetextHeading2": {
+        const level = ref.name === "SetextHeading1" ? 1 : 2;
+        const underline = node.getChild("HeaderMark");
+        if (underline && isRuleBelowUrls(doc, node)) {
+          if (reveal.line(underline.from)) return;
+          addLine(underline.from, HR_LINE);
+          hide(underline.from, underline.to);
+          return;
+        }
+        for (let pos = ref.from; pos <= ref.to; ) {
+          const line = doc.lineAt(pos);
+          if (underline && line.from <= underline.from) {
+            addLine(line.from, "text-ink-faint");
+          } else {
+            addLine(line.from, HEADING_LINE[level]);
+          }
+          pos = line.to + 1;
+        }
+        if (underline && !reveal.range(ref.from, ref.to)) hide(underline.from, underline.to);
+        return;
+      }
+
+      case "Emphasis":
+      case "StrongEmphasis":
+      case "Strikethrough": {
+        if (reveal.range(ref.from, ref.to)) return;
+        for (const c of childrenOf(node)) {
+          if (c.name === "EmphasisMark" || c.name === "StrikethroughMark") hide(c.from, c.to);
+        }
+        return;
+      }
+
+      case "InlineCode": {
+        out.push(INLINE_CODE.range(ref.from, ref.to));
+        if (!reveal.range(ref.from, ref.to)) {
+          for (const c of node.getChildren("CodeMark")) hide(c.from, c.to);
+        }
+        return false;
+      }
+
+      case "BracketTag": {
+        const [open, close] = node.getChildren("BracketTagMark");
+        if (!open || !close) return false;
+        const tag = normalizeTag(doc.sliceString(open.to, close.from));
+        const hidden = !reveal.range(ref.from, ref.to);
+        out.push(tagMark(host, tag, hidden).range(open.to, close.from));
+        if (hidden) {
+          hide(open.from, open.to);
+          hide(close.from, close.to);
+        }
+        return false;
+      }
+
+      case "Link": {
+        const marks = node.getChildren("LinkMark");
+        const url = node.getChild("URL");
+        // 参照形式のリンク（[文字][名前]）は行き先が別の場所にあるので、そのまま見せる。
+        if (!url || marks.length < 2) return;
+        const textFrom = marks[0].to;
+        const textTo = marks[1].from;
+        if (textTo <= textFrom) return;
+        const href = cleanHref(doc.sliceString(url.from, url.to));
+        const hidden = !reveal.range(ref.from, ref.to);
+        out.push(linkMark(host, href, hidden).range(textFrom, textTo));
+        if (hidden) {
+          hide(ref.from, textFrom);
+          hide(textTo, ref.to);
+          if (EXTERNAL_LINK_RE.test(href)) out.push(EXTERNAL_MARK.range(textTo));
+        } else {
+          out.push(FAINT.range(url.from, url.to));
+        }
+        return;
+      }
+
+      case "Image": {
+        const marks = node.getChildren("LinkMark");
+        const url = node.getChild("URL");
+        if (!url || marks.length < 2) return;
+        const src = cleanHref(doc.sliceString(url.from, url.to));
+        const alt = doc.sliceString(marks[0].to, marks[1].from);
+        const widget = new ImageWidget(src, alt, resolveLocalPath(src, host.entry));
+        if (reveal.range(ref.from, ref.to) || !sameLine(ref.from, ref.to)) {
+          // 書き直している間も、画像はすぐ後ろに見せておく。
+          out.push(Decoration.widget({ widget, side: 1 }).range(ref.to));
+          return;
+        }
+        out.push(Decoration.replace({ widget }).range(ref.from, ref.to));
+        return false;
+      }
+
+      case "Autolink":
+      case "URL": {
+        // リンクや画像の行き先の URL は、それぞれの側で扱う。
+        const parent = node.parent?.name;
+        if (ref.name === "URL" && (parent === "Link" || parent === "Image" || parent === "Autolink" || parent === "LinkReference")) {
+          return false;
+        }
+        const url = ref.name === "Autolink" ? node.getChild("URL") : node;
+        if (!url) return false;
+        const urlTo = ref.name === "URL" ? bareUrlEnd(state, url.to) : url.to;
+        const href = doc.sliceString(url.from, urlTo);
+        const hidden = !reveal.range(ref.from, urlTo);
+        out.push(linkMark(host, href, hidden).range(url.from, urlTo));
+        if (hidden && ref.name === "Autolink") {
+          for (const c of node.getChildren("LinkMark")) hide(c.from, c.to);
+        }
+        return false;
+      }
+
+      case "Blockquote": {
+        for (let pos = ref.from; pos <= ref.to; ) {
+          const line = doc.lineAt(pos);
+          addLine(line.from, QUOTE_LINE);
+          pos = line.to + 1;
+        }
+        return;
+      }
+
+      case "QuoteMark": {
+        if (!reveal.line(ref.from)) hide(ref.from, afterSpaces(ref.to, doc.lineAt(ref.from).to));
+        return;
+      }
+
+      case "ListMark": {
+        if (reveal.line(ref.from)) return;
+        const item = node.parent;
+        if (item?.getChild("Task")) {
+          // タスクはチェックボックスだけを見せる。
+          hide(ref.from, afterSpaces(ref.to, doc.lineAt(ref.from).to));
+        } else if (item?.parent?.name === "BulletList") {
+          out.push(BULLET.range(ref.from, ref.to));
+        }
+        return;
+      }
+
+      case "TaskMarker": {
+        if (reveal.line(ref.from)) return;
+        const checked = /x/i.test(doc.sliceString(ref.from, ref.to));
+        out.push(Decoration.replace({ widget: new CheckboxWidget(checked) }).range(ref.from, ref.to));
+        return;
+      }
+
+      case "HorizontalRule": {
+        if (reveal.line(ref.from)) return;
+        addLine(ref.from, HR_LINE);
+        hide(ref.from, ref.to);
+        return;
+      }
+
+      case "FencedCode":
+      case "CodeBlock": {
+        const first = doc.lineAt(ref.from);
+        const last = doc.lineAt(ref.to);
+        // 長いコードブロックでも、見えている範囲の行だけに付ける。
+        const start = Math.max(first.number, doc.lineAt(from).number);
+        const end = Math.min(last.number, doc.lineAt(to).number);
+        for (let n = start; n <= end; n++) {
+          const line = doc.line(n);
+          addLine(line.from, CODE_LINE);
+          if (n === first.number) addLine(line.from, CODE_FIRST_LINE);
+          if (n === last.number) addLine(line.from, CODE_LAST_LINE);
+        }
+        if (ref.name === "FencedCode" && !reveal.range(ref.from, ref.to)) {
+          // フェンスの行は空けて余白にし、言語名だけを右端に小さく出す。
+          const marks = node.getChildren("CodeMark");
+          const info = node.getChild("CodeInfo");
+          const lang = info ? doc.sliceString(info.from, info.to) : "";
+          if (first.to > first.from) {
+            out.push(Decoration.replace({ widget: new CodeLabelWidget(lang) }).range(first.from, first.to));
+          }
+          if (marks.length > 1) {
+            const closing = doc.lineAt(marks[marks.length - 1].from);
+            if (closing.number !== first.number) hide(closing.from, closing.to);
+          }
+        }
+        return false;
+      }
+
+      case "Table": {
+        // 描いた表に置き換えないとき（カーソルが中にある・引用や箇条書きの中）は、等幅で見せる。
+        const end = tableEnd(doc, node).to;
+        for (let pos = ref.from; pos <= end; ) {
+          const line = doc.lineAt(pos);
+          addLine(line.from, TABLE_LINE);
+          pos = line.to + 1;
+        }
+        return;
+      }
+    }
+  };
+
   for (const { from, to } of view.visibleRanges) {
     // Front Matter は中身を読まないので、薄く小さく見せるだけにする。
     for (let pos = from; pos < Math.min(to, fmEnd); ) {
@@ -204,218 +437,11 @@ function buildInline(view: EditorView): DecorationSet {
       enter: (ref) => {
         if (ref.name === "Document") return;
         if (ref.from < fmEnd) return false;
+        // 見えている範囲は、カードや表に置き換えた行で切れる。箇条書きや段落がそこをまたぐと 2 度現れるので、
+        // 飾りは 1 度だけ付け、中の要素は範囲ごとに見る。
         const key = `${ref.name}:${ref.from}`;
-        if (seen.has(key)) return false;
-        seen.add(key);
-        const node = ref.node;
-
-        switch (ref.name) {
-          case "ATXHeading1":
-          case "ATXHeading2":
-          case "ATXHeading3":
-          case "ATXHeading4":
-          case "ATXHeading5":
-          case "ATXHeading6": {
-            const line = doc.lineAt(ref.from);
-            addLine(ref.from, HEADING_LINE[Number(ref.name.slice(-1))]);
-            if (reveal.line(ref.from)) return;
-            node.getChildren("HeaderMark").forEach((mark, i) => {
-              if (i === 0) {
-                hide(mark.from, afterSpaces(mark.to, line.to));
-              } else {
-                // 末尾の閉じの # は、前の空白ごと隠す。
-                let start = mark.from;
-                while (start > line.from && /[ \t]/.test(doc.sliceString(start - 1, start))) start--;
-                hide(start, mark.to);
-              }
-            });
-            return;
-          }
-
-          case "SetextHeading1":
-          case "SetextHeading2": {
-            const level = ref.name === "SetextHeading1" ? 1 : 2;
-            const underline = node.getChild("HeaderMark");
-            for (let pos = ref.from; pos <= ref.to; ) {
-              const line = doc.lineAt(pos);
-              if (underline && line.from <= underline.from) {
-                addLine(line.from, "text-ink-faint");
-              } else {
-                addLine(line.from, HEADING_LINE[level]);
-              }
-              pos = line.to + 1;
-            }
-            if (underline && !reveal.range(ref.from, ref.to)) hide(underline.from, underline.to);
-            return;
-          }
-
-          case "Emphasis":
-          case "StrongEmphasis":
-          case "Strikethrough": {
-            if (reveal.range(ref.from, ref.to)) return;
-            for (const c of childrenOf(node)) {
-              if (c.name === "EmphasisMark" || c.name === "StrikethroughMark") hide(c.from, c.to);
-            }
-            return;
-          }
-
-          case "InlineCode": {
-            out.push(INLINE_CODE.range(ref.from, ref.to));
-            if (!reveal.range(ref.from, ref.to)) {
-              for (const c of node.getChildren("CodeMark")) hide(c.from, c.to);
-            }
-            return false;
-          }
-
-          case "BracketTag": {
-            const [open, close] = node.getChildren("BracketTagMark");
-            if (!open || !close) return false;
-            const tag = normalizeTag(doc.sliceString(open.to, close.from));
-            const hidden = !reveal.range(ref.from, ref.to);
-            out.push(tagMark(host, tag, hidden).range(open.to, close.from));
-            if (hidden) {
-              hide(open.from, open.to);
-              hide(close.from, close.to);
-            }
-            return false;
-          }
-
-          case "Link": {
-            const marks = node.getChildren("LinkMark");
-            const url = node.getChild("URL");
-            // 参照形式のリンク（[文字][名前]）は行き先が別の場所にあるので、そのまま見せる。
-            if (!url || marks.length < 2) return;
-            const textFrom = marks[0].to;
-            const textTo = marks[1].from;
-            if (textTo <= textFrom) return;
-            const href = cleanHref(doc.sliceString(url.from, url.to));
-            const hidden = !reveal.range(ref.from, ref.to);
-            out.push(linkMark(host, href, hidden).range(textFrom, textTo));
-            if (hidden) {
-              hide(ref.from, textFrom);
-              hide(textTo, ref.to);
-              if (EXTERNAL_LINK_RE.test(href)) out.push(EXTERNAL_MARK.range(textTo));
-            } else {
-              out.push(FAINT.range(url.from, url.to));
-            }
-            return;
-          }
-
-          case "Image": {
-            const marks = node.getChildren("LinkMark");
-            const url = node.getChild("URL");
-            if (!url || marks.length < 2) return;
-            const src = cleanHref(doc.sliceString(url.from, url.to));
-            const alt = doc.sliceString(marks[0].to, marks[1].from);
-            const widget = new ImageWidget(src, alt, resolveLocalPath(src, host.entry));
-            if (reveal.range(ref.from, ref.to) || !sameLine(ref.from, ref.to)) {
-              // 書き直している間も、画像はすぐ後ろに見せておく。
-              out.push(Decoration.widget({ widget, side: 1 }).range(ref.to));
-              return;
-            }
-            out.push(Decoration.replace({ widget }).range(ref.from, ref.to));
-            return false;
-          }
-
-          case "Autolink":
-          case "URL": {
-            // リンクや画像の行き先の URL は、それぞれの側で扱う。
-            const parent = node.parent?.name;
-            if (ref.name === "URL" && (parent === "Link" || parent === "Image" || parent === "Autolink" || parent === "LinkReference")) {
-              return false;
-            }
-            const url = ref.name === "Autolink" ? node.getChild("URL") : node;
-            if (!url) return false;
-            const urlTo = ref.name === "URL" ? bareUrlEnd(state, url.to) : url.to;
-            const href = doc.sliceString(url.from, urlTo);
-            const hidden = !reveal.range(ref.from, urlTo);
-            out.push(linkMark(host, href, hidden).range(url.from, urlTo));
-            if (hidden && ref.name === "Autolink") {
-              for (const c of node.getChildren("LinkMark")) hide(c.from, c.to);
-            }
-            return false;
-          }
-
-          case "Blockquote": {
-            for (let pos = ref.from; pos <= ref.to; ) {
-              const line = doc.lineAt(pos);
-              addLine(line.from, QUOTE_LINE);
-              pos = line.to + 1;
-            }
-            return;
-          }
-
-          case "QuoteMark": {
-            if (!reveal.line(ref.from)) hide(ref.from, afterSpaces(ref.to, doc.lineAt(ref.from).to));
-            return;
-          }
-
-          case "ListMark": {
-            if (reveal.line(ref.from)) return;
-            const item = node.parent;
-            if (item?.getChild("Task")) {
-              // タスクはチェックボックスだけを見せる。
-              hide(ref.from, afterSpaces(ref.to, doc.lineAt(ref.from).to));
-            } else if (item?.parent?.name === "BulletList") {
-              out.push(BULLET.range(ref.from, ref.to));
-            }
-            return;
-          }
-
-          case "TaskMarker": {
-            if (reveal.line(ref.from)) return;
-            const checked = /x/i.test(doc.sliceString(ref.from, ref.to));
-            out.push(Decoration.replace({ widget: new CheckboxWidget(checked) }).range(ref.from, ref.to));
-            return;
-          }
-
-          case "HorizontalRule": {
-            if (reveal.line(ref.from)) return;
-            addLine(ref.from, HR_LINE);
-            hide(ref.from, ref.to);
-            return;
-          }
-
-          case "FencedCode":
-          case "CodeBlock": {
-            const first = doc.lineAt(ref.from);
-            const last = doc.lineAt(ref.to);
-            // 長いコードブロックでも、見えている範囲の行だけに付ける。
-            const start = Math.max(first.number, doc.lineAt(from).number);
-            const end = Math.min(last.number, doc.lineAt(to).number);
-            for (let n = start; n <= end; n++) {
-              const line = doc.line(n);
-              addLine(line.from, CODE_LINE);
-              if (n === first.number) addLine(line.from, CODE_FIRST_LINE);
-              if (n === last.number) addLine(line.from, CODE_LAST_LINE);
-            }
-            if (ref.name === "FencedCode" && !reveal.range(ref.from, ref.to)) {
-              // フェンスの行は空けて余白にし、言語名だけを右端に小さく出す。
-              const marks = node.getChildren("CodeMark");
-              const info = node.getChild("CodeInfo");
-              const lang = info ? doc.sliceString(info.from, info.to) : "";
-              if (first.to > first.from) {
-                out.push(Decoration.replace({ widget: new CodeLabelWidget(lang) }).range(first.from, first.to));
-              }
-              if (marks.length > 1) {
-                const closing = doc.lineAt(marks[marks.length - 1].from);
-                if (closing.number !== first.number) hide(closing.from, closing.to);
-              }
-            }
-            return false;
-          }
-
-          case "Table": {
-            // 描いた表に置き換えないとき（カーソルが中にある・引用や箇条書きの中）は、等幅で見せる。
-            for (let pos = ref.from; pos <= ref.to; ) {
-              const line = doc.lineAt(pos);
-              addLine(line.from, TABLE_LINE);
-              pos = line.to + 1;
-            }
-            return;
-          }
-        }
-        return;
+        if (!seen.has(key)) seen.set(key, decorate(ref, from, to));
+        return seen.get(key);
       },
     });
   }
@@ -456,53 +482,69 @@ type BlockCandidate =
   | { kind: "mermaid"; from: number; to: number; source: string }
   | { kind: "linkCard"; from: number; to: number; url: string };
 
+/** 中の URL を本文に書いた URL として扱わないもの（コード・リンクの行き先など）。 */
+const NO_CARDS = new Set(["CodeBlock", "HTMLBlock", "CommentBlock", "LinkReference", "Link", "Image"]);
+
 /**
  * 行ごと置き換える候補（表・mermaid のコードブロック・URL だけの行）を集める。
- * 対象は文書の直下にあるものだけで、引用や箇条書きの中のものは行の頭に記号が付くので置き換えない。
+ *
+ * 表と図は、文書の直下にあるものだけを置き換える（引用や箇条書きの中では行の頭に記号が付く）。
+ * URL だけの行は、どこにあってもリンクカードにする。Markdown では、箇条書き・引用・表のすぐ下の行は
+ * その続き、`---` のすぐ上の行は見出しとして読まれるが、空行をはさまずに書いても同じに見せる。
+ * `- URL` や `> URL` のように記号の付いた行は、URL だけの行とはみなさない。
+ *
  * 本文が変わったときだけ集め直し、カーソルが動いたときは集めた候補から作り直す。
  */
 function collectBlocks(state: EditorState): BlockCandidate[] {
   const doc = state.doc;
   const fmEnd = state.field(frontMatterField);
   const out: BlockCandidate[] = [];
+  const top = (node: SyntaxNode) => node.parent?.name === "Document" && doc.lineAt(node.from).from === node.from;
 
-  for (let node = syntaxTree(state).topNode.firstChild; node; node = node.nextSibling) {
-    if (node.from < fmEnd) continue;
-    const first = doc.lineAt(node.from);
-    const last = doc.lineAt(node.to);
+  syntaxTree(state).iterate({
+    enter: (ref) => {
+      if (ref.name === "Document") return;
+      if (ref.from < fmEnd || NO_CARDS.has(ref.name)) return false;
 
-    switch (node.name) {
-      case "Table":
-        if (first.from !== node.from) break;
-        out.push({ kind: "table", from: first.from, to: last.to, source: doc.sliceString(first.from, last.to) });
-        break;
-
-      case "FencedCode": {
-        // mermaid のコードブロックは、閉じているものだけを図にする。
-        if (first.from !== node.from) break;
-        const info = node.getChild("CodeInfo");
-        const marks = node.getChildren("CodeMark");
-        if (!info || doc.sliceString(info.from, info.to).toLowerCase() !== "mermaid" || marks.length < 2) break;
-        const code = node.getChild("CodeText");
-        const source = code ? doc.sliceString(code.from, code.to).trimEnd() : "";
-        out.push({ kind: "mermaid", from: first.from, to: last.to, source });
-        break;
-      }
-
-      case "Paragraph":
-        // URL だけを書いた行は、段落の途中の行でもリンクカードにする。
-        // 空行で区切らずに URL を続けて書いたり、すぐ次の行に文を書いたりできるように。
-        for (let c = node.firstChild; c; c = c.nextSibling) {
-          if (c.name !== "URL" && c.name !== "Autolink") continue;
-          const line = doc.lineAt(c.from);
-          const m = BARE_URL_RE.exec(line.text.trim());
-          const to = c.name === "URL" ? bareUrlEnd(state, c.to) : c.to;
-          if (!m || doc.sliceString(c.from, to) !== line.text.trim()) continue;
-          out.push({ kind: "linkCard", from: line.from, to: line.to, url: m[1] });
+      switch (ref.name) {
+        case "Table": {
+          const last = tableEnd(doc, ref.node);
+          for (let n = last.number + 1; n <= doc.lineAt(ref.to).number; n++) {
+            const line = doc.line(n);
+            const m = BARE_URL_RE.exec(line.text.trim());
+            if (m) out.push({ kind: "linkCard", from: line.from, to: line.to, url: m[1] });
+          }
+          if (!top(ref.node)) return false;
+          out.push({ kind: "table", from: ref.from, to: last.to, source: doc.sliceString(ref.from, last.to) });
+          return false;
         }
-        break;
-    }
-  }
+
+        case "FencedCode": {
+          // mermaid のコードブロックは、閉じているものだけを図にする。
+          const { node } = ref;
+          const info = node.getChild("CodeInfo");
+          if (!top(node) || !info || doc.sliceString(info.from, info.to).toLowerCase() !== "mermaid") return false;
+          if (node.getChildren("CodeMark").length < 2) return false;
+          const code = node.getChild("CodeText");
+          const source = code ? doc.sliceString(code.from, code.to).trimEnd() : "";
+          out.push({ kind: "mermaid", from: ref.from, to: doc.lineAt(ref.to).to, source });
+          return false;
+        }
+
+        case "URL":
+        case "Autolink": {
+          const line = doc.lineAt(ref.from);
+          const text = line.text.trim();
+          const m = BARE_URL_RE.exec(text);
+          const to = ref.name === "URL" ? bareUrlEnd(state, ref.to) : ref.to;
+          if (m && doc.sliceString(ref.from, to) === text) {
+            out.push({ kind: "linkCard", from: line.from, to: line.to, url: m[1] });
+          }
+          return false;
+        }
+      }
+    },
+  });
   return out;
 }
 
