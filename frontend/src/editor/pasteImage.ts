@@ -85,6 +85,8 @@ export function imagePaste() {
       const files = imageFiles(e.clipboardData);
       if (files.length === 0 || text.trim() !== "") return false;
       e.preventDefault();
+      // 書き換えられないノートでは、画像のファイルも作らない。
+      if (view.state.readOnly) return true;
       void insertImages(view, files, view.state.selection.main.head);
       return true;
     },
@@ -92,6 +94,7 @@ export function imagePaste() {
       const files = imageFiles(e.dataTransfer);
       if (files.length === 0) return false;
       e.preventDefault();
+      if (view.state.readOnly) return true;
       const pos = view.posAtCoords({ x: e.clientX, y: e.clientY }) ?? view.state.selection.main.head;
       void insertImages(view, files, pos);
       return true;

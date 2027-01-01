@@ -49,6 +49,7 @@ export namespace app {
 	export class NoteContent {
 	    content: string;
 	    version: string;
+	    notUTF8?: boolean;
 	
 	    static createFrom(source: any = {}) {
 	        return new NoteContent(source);
@@ -58,6 +59,7 @@ export namespace app {
 	        if ('string' === typeof source) source = JSON.parse(source);
 	        this.content = source["content"];
 	        this.version = source["version"];
+	        this.notUTF8 = source["notUTF8"];
 	    }
 	}
 	export class RenamePlan {

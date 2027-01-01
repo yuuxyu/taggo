@@ -4,20 +4,22 @@
  * フォーカスがどこにも無いとき（一覧から開いた直後など）は、Enter / Ctrl + M / Ctrl + N で本文の先頭から書き始められる。
  *
  * 本文は Markdown のまま CodeMirror で編集し、見た目はライブプレビュー（livePreview.ts）が整える。
- * 書いた内容は、入力が止まって少し経ったら自動で保存する。ほかのノートへ移るとき・エディタから
+ * 書いた内容は、入力が止まって少し経ったら自動で保存する。ほかのノートや一覧へ移るとき・エディタから
  * フォーカスが外れたとき・ウィンドウを閉じるとき・名前を変える前にも、待たずに保存する。
  *
  * 保存の前に、読んだときからファイルがほかのアプリで書き換えられていないかを確かめる（Go 側）。
  * 書き換えられていれば保存せず、ほかでの変更を読み込むか、この内容で上書きするかを選んでもらう。
  * 書きかけでないときにほかで書き換えられたら、その内容をそのまま読み込む。
+ *
+ * 文字コードが UTF-8 でないノートは、保存すると元の文字が失われるので、読むだけにする。
  */
 
 import { useEffect, useImperativeHandle, useRef, useState, type Ref } from "react";
 import { closeBrackets, closeBracketsKeymap } from "@codemirror/autocomplete";
 import { defaultKeymap, history, historyKeymap, indentWithTab } from "@codemirror/commands";
-import { Annotation, EditorState, Transaction, type Extension } from "@codemirror/state";
+import { Annotation, Compartment, EditorState, Transaction, type Extension } from "@codemirror/state";
 import { EditorView, keymap, placeholder } from "@codemirror/view";
-import { readNote, saveNote, type Entry } from "../api/taggo";
+import { readNote, saveNote, type Entry, type NoteContent } from "../api/taggo";
 import { Button } from "../components/Button";
 import { completions } from "./completion";
 import {
@@ -121,6 +123,14 @@ interface OpenNote {
 /** ディスクから読み込んだ内容で本文を差し替える変更。保存のきっかけにしない。 */
 const fromDisk = Annotation.define<boolean>();
 
+/** 本文を書き換えられるか。開いている間にほかのアプリが文字コードを変えると、切り替わる。 */
+const writability = new Compartment();
+/** 読むだけにする拡張。チェックボックスのクリックなど、readOnly を見ない変更も止める。 */
+const readOnly: Extension = [
+  EditorState.readOnly.of(true),
+  EditorState.changeFilter.of((tr) => tr.annotation(fromDisk) === true),
+];
+
 /** 書きかけのノートを保存する関数。ウィンドウを閉じる前や名前を変える前に、まとめて呼ぶ。 */
 const flushers = new Set<() => Promise<void>>();
 
@@ -151,8 +161,16 @@ function normalizeEol(text: string): string {
   return text.replace(/\r\n?/g, "\n");
 }
 
-/** 本文を next に差し替える。変わったところだけを置き換えて、カーソルの位置をなるべく保つ。 */
-function replaceDoc(view: EditorView, next: string) {
+/** ファイルの改行。保存するときに戻せるよう、読んだときに覚えておく。 */
+function eolOf(content: string): "\n" | "\r\n" {
+  return content.includes("\r\n") ? "\r\n" : "\n";
+}
+
+/**
+ * 本文を next に差し替え、書き換えられるかどうかを writable に合わせる。
+ * 変わったところだけを置き換えて、カーソルの位置をなるべく保つ。
+ */
+function replaceDoc(view: EditorView, next: string, writable: boolean) {
   const cur = view.state.doc.toString();
   let start = 0;
   while (start < cur.length && start < next.length && cur[start] === next[start]) start++;
@@ -164,6 +182,7 @@ function replaceDoc(view: EditorView, next: string) {
   }
   view.dispatch({
     changes: { from: start, to: endCur, insert: next.slice(start, endNext) },
+    effects: writability.reconfigure(writable ? [] : readOnly),
     annotations: [fromDisk.of(true), Transaction.addToHistory.of(false)],
   });
 }
@@ -199,6 +218,7 @@ export function NoteEditor({
   const [loaded, setLoaded] = useState<{ path: string } | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [conflict, setConflict] = useState(false);
+  const [notUTF8, setNotUTF8] = useState(false);
   // 読み込んだあと、表示されてから本文の末尾にカーソルを置くか。
   const focusPending = useRef(false);
 
@@ -234,6 +254,13 @@ export function NoteEditor({
     reportOutline();
   };
 
+  /** ほかでの変更とぶつかったまま離れたので、書きかけが残らなかったことを知らせる。 */
+  const reportDiscarded = (note: OpenNote) => {
+    callbacks.current.onError(
+      `ほかのアプリでの変更とぶつかっていたため、「${fileName(note.path)}」の書きかけは保存しませんでした。`,
+    );
+  };
+
   /**
    * note の本文 text を保存する。force なら、ほかでの変更とぶつかっていても上書きする。
    * 保存は 1 つずつ順に行う（前の保存の結果の version を次の保存で使うため）。
@@ -250,7 +277,9 @@ export function NoteEditor({
         const res = await saveNote(note.path, content, force ? "" : note.baseVersion);
         if (res.conflict) {
           note.conflict = true;
+          // 離れたあとでは、どちらを残すかを選んでもらえない。
           if (noteRef.current === note) setConflict(true);
+          else reportDiscarded(note);
           return;
         }
         note.baseVersion = res.version;
@@ -298,6 +327,16 @@ export function NoteEditor({
   const flushRef = useRef(flush);
   flushRef.current = flush;
 
+  /** ファイルから読み直した内容 disk を、開いている note の本文にする。 */
+  const adopt = (note: OpenNote, view: EditorView, disk: NoteContent) => {
+    const text = normalizeEol(disk.content);
+    note.baseVersion = disk.version;
+    note.savedDoc = text;
+    note.eol = eolOf(disk.content);
+    setNotUTF8(disk.notUTF8 ?? false);
+    replaceDoc(view, text, !disk.notUTF8);
+  };
+
   /**
    * ファイルがほかのアプリで書き換えられていないかを確かめる。書き換えられていて、
    * 書きかけが無ければ読み込み、書きかけがあれば、ぶつかっていることを知らせる。
@@ -321,10 +360,7 @@ export function NoteEditor({
       setConflict(true);
       return;
     }
-    const text = normalizeEol(disk.content);
-    note.baseVersion = disk.version;
-    note.savedDoc = text;
-    replaceDoc(view, text);
+    adopt(note, view, disk);
   };
 
   // エディタを 1 つだけ作り、ノートを開くたびに中身（EditorState）を差し替えて使い回す。
@@ -399,7 +435,7 @@ export function NoteEditor({
     setStatus("loading");
     setLoadError(null);
     setConflict(false);
-    noteRef.current = null;
+    setNotUTF8(false);
     // 読み込むまでは、前のノートの中身を書き換えられないよう空にしておく。
     view.setState(EditorState.create({ extensions: [...extensions.current!, EditorState.readOnly.of(true)] }));
 
@@ -411,7 +447,7 @@ export function NoteEditor({
           path: entry.path,
           baseVersion: note.version,
           savedDoc: text,
-          eol: note.content.includes("\r\n") ? "\r\n" : "\n",
+          eol: eolOf(note.content),
           knownKey: entryKey(entry),
           saving: 0,
           recheck: false,
@@ -420,10 +456,11 @@ export function NoteEditor({
         };
         const wantFocus = focusRequests.delete(entry.path.toLowerCase());
         focusPending.current = wantFocus;
+        setNotUTF8(note.notUTF8 ?? false);
         view.setState(
           EditorState.create({
             doc: text,
-            extensions: extensions.current!,
+            extensions: [...extensions.current!, writability.of(note.notUTF8 ? readOnly : [])],
             selection: wantFocus ? { anchor: text.length } : undefined,
           }),
         );
@@ -442,14 +479,16 @@ export function NoteEditor({
     return () => {
       cancelled = true;
       window.clearTimeout(countTimer.current);
+      window.clearTimeout(saveTimer.current);
       const note = noteRef.current;
-      if (note?.conflict && view.state.doc.toString() !== note.savedDoc) {
-        callbacks.current.onError(
-          `ほかのアプリでの変更とぶつかっていたため、「${fileName(note.path)}」の書きかけは保存しませんでした。`,
-        );
-      }
+      if (!note) return;
+      noteRef.current = null;
       // 離れる前の中身で保存する（このあと中身は次のノートに差し替わる）。
-      void flushRef.current();
+      // 一覧へ戻るときなど、編集画面ごと閉じるときは、上の effect の片づけが先に走って viewRef が
+      // 空になっている。flush では保存されないので、手元の view から読む。
+      const text = view.state.doc.toString();
+      if (note.conflict && text !== note.savedDoc) reportDiscarded(note);
+      void save(note, text);
     };
     // 開いているノートが変わったときだけ読み直す。ほかでの変更は下の effect で拾う。
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -552,12 +591,9 @@ export function NoteEditor({
     if (!note || !view) return;
     try {
       const disk = await readNote(note.path);
-      const text = normalizeEol(disk.content);
-      note.baseVersion = disk.version;
-      note.savedDoc = text;
       note.conflict = false;
       setConflict(false);
-      replaceDoc(view, text);
+      adopt(note, view, disk);
     } catch (err) {
       onError(String(err));
     }
@@ -586,6 +622,11 @@ export function NoteEditor({
           >
             この内容で上書き
           </Button>
+        </div>
+      )}
+      {notUTF8 && (
+        <div role="status" className="mb-4 rounded-lg bg-sunken px-4 py-3 text-sm text-ink-muted">
+          このノートは文字コードが UTF-8 でないため、読むだけにしています。ほかのアプリで UTF-8 に変えて保存すると、ここで編集できるようになります。
         </div>
       )}
       {status === "loading" && <div className="py-6 text-ink-muted">読み込み中…</div>}

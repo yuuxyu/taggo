@@ -236,3 +236,49 @@ func TestSaveNoteWhileFileIsRead(t *testing.T) {
 		t.Fatalf("中身が違う: %q", got)
 	}
 }
+
+// UTF-8 でないノートは、読むだけにすること。編集画面には文字を置き換えて渡すことになり、
+// それを保存すると、元の文字が失われるため。
+func TestNoteNotInUTF8IsReadOnly(t *testing.T) {
+	sjis := "# A\n\n\x93\xfa\x96{\x8c\xea\n" // Shift_JIS の「日本語」
+	a, root := newTestApp(t, map[string]string{"sjis.md": sjis, "utf8.md": "\ufeff# B\n\n日本語\n"})
+	path := filepath.Join(root, "sjis.md")
+
+	note, err := a.ReadNote(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !note.NotUTF8 {
+		t.Fatal("UTF-8 でないことが画面に伝わらない")
+	}
+	if _, err := a.SaveNote(path, note.Content+"追記\n", note.Version); err == nil {
+		t.Fatal("UTF-8 でないノートを保存できた")
+	}
+	if got, _ := os.ReadFile(path); string(got) != sjis {
+		t.Fatalf("元の中身が変わった: %q", got)
+	}
+
+	// UTF-8 のノートは、BOM があっても、これまでどおり編集できる。
+	note, err = a.ReadNote(filepath.Join(root, "utf8.md"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if note.NotUTF8 {
+		t.Fatal("UTF-8 のノートが読むだけになった")
+	}
+
+	// 開いている間にほかのアプリが UTF-8 でない文字コードで書き換えたときは、ぶつかったこととして
+	// 知らせ、利用者が選べば上書きできる。
+	opened := note.Version
+	path = filepath.Join(root, "utf8.md")
+	if err := os.WriteFile(path, []byte(sjis), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	res, err := a.SaveNote(path, "# B\n\n書きかけ\n", opened)
+	if err != nil || !res.Conflict {
+		t.Fatalf("ぶつかったことが伝わらない: %+v, %v", res, err)
+	}
+	if _, err := a.SaveNote(path, "# B\n\n書きかけ\n", ""); err != nil {
+		t.Fatalf("上書きを選んでも保存できない: %v", err)
+	}
+}

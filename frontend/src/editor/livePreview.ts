@@ -588,6 +588,9 @@ const blockKeys = Prec.high(
  * カーソルを動かす前に受けたいので、click ではなく mousedown で受ける。
  */
 const clickHandler = EditorView.domEventHandlers({
+  // チェックの印は、本文を書き換えたときに作り直して切り替える。ブラウザには切り替えさせない
+  // （読むだけのノートで、押した印だけが付いて見えてしまう）。
+  click: (e) => e.target instanceof HTMLInputElement && e.target.dataset.task !== undefined,
   mousedown(e, view) {
     if (e.button !== 0 || e.shiftKey || e.altKey) return false;
     const target = e.target as HTMLElement;

@@ -10,6 +10,7 @@ import (
 	"os"
 	"path/filepath"
 	"time"
+	"unicode/utf8"
 
 	"github.com/wailsapp/wails/v2/pkg/runtime"
 	"github.com/yuuxyu/taggo/internal/atomicfile"
@@ -36,6 +37,9 @@ type NoteContent struct {
 	// Version は読んだときのファイルの中身を表す値。保存するときに渡してもらい、
 	// その間にほかのアプリがファイルを書き換えていないかを確かめる。
 	Version string `json:"version"`
+	// NotUTF8 は、ファイルの文字コードが UTF-8 でないこと。読めない文字は Content では
+	// 置き換わっていて、保存すると元の文字が失われるので、編集させずに見せるだけにする。
+	NotUTF8 bool `json:"notUTF8,omitempty"`
 }
 
 // SaveResult は SaveNote の結果。
@@ -60,7 +64,11 @@ func (a *App) ReadNote(path string) (*NoteContent, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &NoteContent{Content: string(bytes.TrimPrefix(raw, utf8BOM)), Version: contentVersion(raw)}, nil
+	return &NoteContent{
+		Content: string(bytes.TrimPrefix(raw, utf8BOM)),
+		Version: contentVersion(raw),
+		NotUTF8: !utf8.Valid(raw),
+	}, nil
 }
 
 // SaveNote は、編集画面で書き換えたノートの中身 content を path へ保存する。
@@ -68,6 +76,9 @@ func (a *App) ReadNote(path string) (*NoteContent, error) {
 // baseVersion は ReadNote（か前回の SaveNote）で受け取った Version。今のファイルの中身が
 // それと違えば、ほかのアプリでの変更を消さないよう書き込まずに Conflict を返す。
 // baseVersion が空なら確かめずに上書きする（利用者が上書きを選んだとき）。
+//
+// 読んだファイルの文字コードが UTF-8 でなければ、読めない文字が content では置き換わっているので、
+// 元の文字を失わないよう保存しない。
 //
 // 書き込みは同じフォルダの一時ファイルに書いてから置き換える。元のファイルの先頭に
 // BOM があれば付け直す。保存したエントリはウォッチャーを待たずに一覧へ反映する。
@@ -98,6 +109,9 @@ func (a *App) SaveNote(path, content, baseVersion string) (*SaveResult, error) {
 	default:
 		if baseVersion != "" && contentVersion(current) != baseVersion {
 			return &SaveResult{Conflict: true, Version: contentVersion(current)}, nil
+		}
+		if baseVersion != "" && !utf8.Valid(current) {
+			return nil, errors.New("文字コードが UTF-8 でないノートは保存できません")
 		}
 		if bytes.HasPrefix(current, utf8BOM) {
 			data = append(append([]byte{}, utf8BOM...), data...)
