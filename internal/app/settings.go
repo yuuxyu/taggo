@@ -46,7 +46,10 @@ func (a *App) addStartupWarning(message string) {
 
 // TakeStartupWarnings は起動時の警告を返し、以後は返さない。
 // 起動フックの時点では画面がイベントを受け取れないため、画面から取りに来てもらう。
+// 画面はイベントを受け取れるようにしてから呼ぶので、それまでに起きたイベントもここで送る。
 func (a *App) TakeStartupWarnings() []string {
+	a.releaseEvents()
+
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	warnings := a.startupWarnings

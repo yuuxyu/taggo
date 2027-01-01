@@ -6,6 +6,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/yuuxyu/taggo/internal/settings"
 	"github.com/yuuxyu/taggo/internal/store"
@@ -137,5 +138,56 @@ func TestSaveSettingsKeepsCurrentOnError(t *testing.T) {
 	}
 	if got != settings.Default() || a.Status().MaxEntries != store.MaxEntries {
 		t.Fatalf("保存に失敗したのに設定が変わった: %+v", got)
+	}
+}
+
+// 画面の準備ができる前に終わった走査の結果も、準備ができたら 1 度だけ届くこと。
+// 以前は送ったきりで失われ、壊れた .taggo.json や、上限で打ち切ったことが、起動時に伝わらなかった。
+func TestScanDoneBeforePageIsReadyIsDeliveredLater(t *testing.T) {
+	root := newNotesFolder(t)
+	if err := os.WriteFile(filepath.Join(root, ".taggo.json"), []byte("{壊れている"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	a := newSettingsApp(t, filepath.Join(t.TempDir(), "settings.json"))
+	type event struct {
+		name    string
+		payload any
+	}
+	sent := make(chan event, 100)
+	a.send = func(name string, payload any) { sent <- event{name, payload} }
+
+	a.OpenStartupFolder(root)
+	waitForIdle(t, a)
+	select {
+	case e := <-sent:
+		t.Fatalf("画面の準備ができる前に送った: %+v", e)
+	case <-time.After(200 * time.Millisecond):
+	}
+
+	a.TakeStartupWarnings()
+	a.TakeStartupWarnings()
+	var done []ScanDone
+	for len(sent) > 0 {
+		if e := <-sent; e.name == EventScanDone {
+			done = append(done, e.payload.(ScanDone))
+		}
+	}
+	if len(done) != 1 || !strings.Contains(done[0].Warning, ".taggo.json") {
+		t.Fatalf("走査の結果が 1 度だけ届いていない: %+v", done)
+	}
+
+	// 準備ができたあとは、その場で届く。
+	if err := a.OpenFolder(root); err != nil {
+		t.Fatal(err)
+	}
+	for {
+		select {
+		case e := <-sent:
+			if e.name == EventScanDone {
+				return
+			}
+		case <-time.After(3 * time.Second):
+			t.Fatal("準備ができたあとの走査の結果が届かない")
+		}
 	}
 }

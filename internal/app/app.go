@@ -79,8 +79,23 @@ type App struct {
 	// これで 1 つずつにする。
 	writeMu sync.Mutex
 
+	// send は画面へイベントを送る。Startup で Wails の関数を入れる。それまでは nil。
+	send func(name string, payload any)
+	// eventMu は pageReady と heldEvents を守る。
+	eventMu sync.Mutex
+	// pageReady は、画面がイベントを受け取れるようになったこと。
+	pageReady bool
+	// heldEvents は、画面がイベントを受け取れるようになる前に起きたこと。古い順に並ぶ。
+	heldEvents []heldEvent
+
 	// trash はページを削除するときに、ファイルをごみ箱へ移す。テストでは、ごみ箱を使わずに消す関数に差し替える。
 	trash func(path string) error
+}
+
+// heldEvent は、画面の準備ができるまで取っておくイベント。
+type heldEvent struct {
+	name    string
+	payload any
 }
 
 // New はアプリを組み立てる。インメモリ DB の初期化に失敗した場合のみエラーを返す。
@@ -101,6 +116,7 @@ func New(cfg *settings.Store) (*App, error) {
 // Startup は Wails の起動フックから呼ばれ、以降 runtime API を使えるようにする。
 func (a *App) Startup(ctx context.Context) {
 	a.ctx = ctx
+	a.send = func(name string, payload any) { runtime.EventsEmit(ctx, name, payload) }
 }
 
 // Shutdown は Wails の終了フックから呼ばれる。
@@ -403,11 +419,34 @@ func (a *App) LinkPreview(url string) (*linkcard.Preview, error) {
 }
 
 // emit はフロントエンドへイベントを送る。起動前は何もしない。
+//
+// 画面がイベントを受け取れるようになるまでは、送っても失われるので、releaseEvents まで取っておく。
+// 走査の進捗だけは、あとから届いても意味が無いので捨てる。
 func (a *App) emit(name string, payload any) {
-	if a.ctx == nil {
+	if a.send == nil {
 		return
 	}
-	runtime.EventsEmit(a.ctx, name, payload)
+	a.eventMu.Lock()
+	ready := a.pageReady
+	if !ready && name != EventScanProgress {
+		a.heldEvents = append(a.heldEvents, heldEvent{name, payload})
+	}
+	a.eventMu.Unlock()
+	if ready {
+		a.send(name, payload)
+	}
+}
+
+// releaseEvents は、画面がイベントを受け取れるようになったときに、取っておいたイベントを順に送る。
+// 以後の emit は、その場で送る。
+func (a *App) releaseEvents() {
+	a.eventMu.Lock()
+	defer a.eventMu.Unlock()
+	a.pageReady = true
+	for _, e := range a.heldEvents {
+		a.send(e.name, e.payload)
+	}
+	a.heldEvents = nil
 }
 
 // startWatcher は root 直下の監視を始める。
