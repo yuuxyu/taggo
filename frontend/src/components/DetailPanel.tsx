@@ -44,6 +44,7 @@ import type { FindStatus } from "../editor/find";
 import { NoteEditor, type EditorHandle } from "../editor/NoteEditor";
 import type { Heading } from "../editor/outline";
 import { keepAligned } from "../keepAligned";
+import { useScrollKeys } from "../scrollKeys";
 import { Button, ICON_BUTTON } from "./Button";
 import { FindBar } from "./FindBar";
 import { HistoryNav } from "./HistoryNav";
@@ -160,6 +161,7 @@ export function DetailPanel({
   }, []);
 
   const contentRef = useRef<HTMLDivElement>(null);
+  useScrollKeys(useCallback(() => contentRef.current, []));
 
   // 開いたら、フォーカスをこの画面の中へ移す。一覧から開いた直後は後ろのカードに
   // フォーカスが残っていて、Enter などのキーを後ろの一覧が受けてしまうため。

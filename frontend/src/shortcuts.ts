@@ -23,6 +23,7 @@ export const SHORTCUT_GROUPS: ShortcutGroup[] = [
     items: [
       { keys: ["Ctrl + /"], label: "ノートの中を探す。一覧では検索バーへ移る" },
       { keys: ["Ctrl + L"], label: "一覧の検索バーへ移る" },
+      { keys: ["Ctrl + J", "Ctrl + K"], label: "下・上へスクロールする" },
       { keys: ["Ctrl + [", "Ctrl + ]"], label: "前の画面へ戻る・次の画面へ進む" },
       { keys: ["Alt + ←", "Alt + →"], label: "同じく、戻る・進む" },
       { keys: ["Ctrl + ?"], label: "この一覧を開く・閉じる" },

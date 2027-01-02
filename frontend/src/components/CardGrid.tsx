@@ -9,14 +9,17 @@
  * 残りのカードと行を分けて並べる。別枠の最後の行が埋まらなくても、残りは次の行から始める。
  *
  * Ctrl + N / Ctrl + P で、フォーカスするカードを並び順の次 / 前へ移す。
- * カードの外（検索バーなど）にフォーカスがあるときの Ctrl + N は先頭のカードへ、
- * 先頭のカードでの Ctrl + P はカードの外（呼び出し側が決める。検索バー）へ移す。
+ * カードの外（検索バーなど）にフォーカスがあるときや、フォーカスのあるカードがスクロールして
+ * 見えなくなったときの Ctrl + N は、見えている先頭のカードへ移す。
+ * 先頭のカードでの Ctrl + P は、カードの外（呼び出し側が決める。検索バー）へ移す。
+ * Ctrl + J / Ctrl + K は、フォーカスを動かさずにスクロールする（scrollKeys.ts）。
  */
 
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { List, useDynamicRowHeight, useListRef, type RowComponentProps } from "react-window";
 import type { Entry } from "../api/taggo";
 import { focusByKey } from "../keyFocus";
+import { useScrollKeys } from "../scrollKeys";
 import { Card, CARD_GAP, CARD_HEIGHT, CARD_MIN_WIDTH, CARD_SELECTOR } from "./Card";
 
 /** グリッド外周の余白。検索バーの左右余白と揃える。 */
@@ -179,6 +182,8 @@ export function CardGrid({
     if (topSignal > 0) listRef.current?.element?.scrollTo({ top: 0 });
   }, [topSignal, listRef]);
 
+  useScrollKeys(useCallback(() => listRef.current?.element, [listRef]));
+
   // スクロールした先のカードが描かれるのを待って、フォーカスを移そうとしているカード。
   // キーを押し続けたときは、まだフォーカスの移っていないこのカードから数える。
   const pending = useRef<{ index: number; frame: number } | null>(null);
@@ -212,6 +217,19 @@ export function CardGrid({
       attempt();
     };
 
+    // 上端が見えているカードの番号。仮想スクロールは画面の少し外のカードも描くので、位置で選ぶ。
+    const cardsInView = () => {
+      const container = containerRef.current;
+      if (!container) return [];
+      const { top, bottom } = container.getBoundingClientRect();
+      return [...container.querySelectorAll<HTMLElement>("[data-card-index]")]
+        .filter((cell) => {
+          const y = cell.getBoundingClientRect().top;
+          return y >= top && y < bottom;
+        })
+        .map((cell) => Number(cell.dataset.cardIndex));
+    };
+
     const onKeyDown = (e: KeyboardEvent) => {
       const ctrl = e.ctrlKey && !e.altKey && !e.shiftKey && !e.metaKey;
       const key = e.key.toLowerCase();
@@ -228,7 +246,10 @@ export function CardGrid({
       const focused = cell && containerRef.current?.contains(cell) ? Number(cell.dataset.cardIndex) : -1;
       const current = Math.min(pending.current?.index ?? focused, count);
       if (key === "n") {
-        if (current + 1 < count) focusCard(current + 1);
+        // 見えているカードにフォーカスが無ければ、見えている先頭のカードから始める。
+        const seen = pending.current ? [] : cardsInView();
+        const next = seen.length === 0 || seen.includes(current) ? current + 1 : seen[0];
+        if (next < count) focusCard(next);
         return;
       }
       if (current < 0) return;
