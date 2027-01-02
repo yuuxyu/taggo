@@ -8,7 +8,8 @@
  * 本文の中を探している間（find.ts）は、今いる場所も、カーソルがあるときと同じに見せる。
  *
  * 行の中で完結する見た目は、画面に見えている範囲だけを ViewPlugin で作る。表・mermaid・
- * リンクカード・タグのチップのように行ごと置き換えるものは、CodeMirror の決まりで StateField から渡す。
+ * リンクカード・タグのチップ・画像の並びのように行ごと置き換えるものは、CodeMirror の決まりで
+ * StateField から渡す。
  */
 
 import { syntaxTree } from "@codemirror/language";
@@ -43,6 +44,7 @@ import {
   CheckboxWidget,
   CodeLabelWidget,
   ExternalMarkWidget,
+  ImageRowWidget,
   ImageWidget,
   LinkCardsWidget,
   MermaidWidget,
@@ -172,6 +174,27 @@ function tagOf(doc: Text, node: SyntaxNode): string {
   return normalizeTag(doc.sliceString(open.to, close.from));
 }
 
+/** 本文に書かれた画像。 */
+interface ImageRef {
+  src: string;
+  alt: string;
+}
+
+/** 画像の記述を読む。参照形式（![文字][名前]）は行き先が別の場所にあるので null を返す。 */
+function imageOf(doc: Text, node: SyntaxNode): ImageRef | null {
+  const marks = node.getChildren("LinkMark");
+  const url = node.getChild("URL");
+  if (!url || marks.length < 2) return null;
+  return {
+    src: cleanHref(doc.sliceString(url.from, url.to)),
+    alt: doc.sliceString(marks[0].to, marks[1].from),
+  };
+}
+
+function imageWidget(host: EditorHost, { src, alt }: ImageRef): ImageWidget {
+  return new ImageWidget(src, alt, resolveLocalPath(src, host.entry));
+}
+
 /** `[[タグ]]` の文字に付ける見た目。 */
 function tagMark(host: EditorHost, tag: string, hidden: boolean) {
   const look = tagLook(host, tag);
@@ -193,6 +216,7 @@ function buildInline(view: EditorView): DecorationSet {
   const doc = state.doc;
   const reveal = revealer(state);
   const fmEnd = state.field(frontMatterField);
+  const imageRows = state.field(blockField).candidates.filter((c) => c.kind === "images");
   const out: Range<Decoration>[] = [];
   const lineClasses = new Map<number, Set<string>>();
   const seen = new Map<string, false | void>();
@@ -317,12 +341,10 @@ function buildInline(view: EditorView): DecorationSet {
       }
 
       case "Image": {
-        const marks = node.getChildren("LinkMark");
-        const url = node.getChild("URL");
-        if (!url || marks.length < 2) return;
-        const src = cleanHref(doc.sliceString(url.from, url.to));
-        const alt = doc.sliceString(marks[0].to, marks[1].from);
-        const widget = new ImageWidget(src, alt, resolveLocalPath(src, host.entry));
+        const image = imageOf(doc, node);
+        // 続けて書いた画像は、書き直している間も、並べたものを記述の下に見せている（buildBlocks）。
+        if (!image || imageRows.some((row) => row.from <= ref.from && ref.to <= row.to)) return;
+        const widget = imageWidget(host, image);
         if (reveal.range(ref.from, ref.to) || !sameLine(ref.from, ref.to)) {
           // 書き直している間も、画像はすぐ後ろに見せておく。
           out.push(Decoration.widget({ widget, side: 1 }).range(ref.to));
@@ -493,49 +515,83 @@ type BlockCandidate =
   /** 続けて書いた URL の行。1 つなら大きいカードに、2 つ以上なら小さいカードにして横に並べる。 */
   | { kind: "linkCards"; from: number; to: number; urls: string[] }
   /** `[[タグ]]` だけの行の並び。tags は正規化したタグで、書いた順。 */
-  | { kind: "tags"; from: number; to: number; tags: string[] };
+  | { kind: "tags"; from: number; to: number; tags: string[] }
+  /** 画像だけの行の並び。横に並べる。 */
+  | { kind: "images"; from: number; to: number; images: ImageRef[] };
 
 /** 中の URL を本文に書いた URL として扱わないもの（コード・リンクの行き先など）。 */
 const NO_CARDS = new Set(["CodeBlock", "HTMLBlock", "CommentBlock", "LinkReference", "Link", "Image"]);
 
 /**
- * 段落の中で `[[タグ]]` だけを書いた行（空白で区切って複数書いてもよい）を、行の番号とタグの組で返す。
- * コードやリンクの中の `[[タグ]]` は段落の直下の BracketTag にならないので、ここには入らない。
+ * 段落の中で name の要素だけを書いた行（空白で区切って複数書いてもよい）を、行の番号と、要素を read で
+ * 読んだものの組で返す。read が null を返す要素や、行をまたぐ要素のある行は含めない。
  */
-function tagLines(doc: Text, paragraph: SyntaxNode): Map<number, string[]> {
-  const out = new Map<number, string[]>();
-  const nodes = paragraph.getChildren("BracketTag");
+function linesOf<T>(
+  doc: Text,
+  paragraph: SyntaxNode,
+  name: string,
+  read: (node: SyntaxNode) => T | null,
+): Map<number, T[]> {
+  const out = new Map<number, T[]>();
+  const nodes = paragraph.getChildren(name);
   for (let i = 0; i < nodes.length; ) {
     const line = doc.lineAt(nodes[i].from);
-    const tags: string[] = [];
-    let rest = "";
+    const items: T[] = [];
+    let only = true;
     let pos = Math.max(line.from, paragraph.from);
     for (; i < nodes.length && nodes[i].from <= line.to; i++) {
-      rest += doc.sliceString(pos, nodes[i].from);
-      tags.push(tagOf(doc, nodes[i]));
+      const item = read(nodes[i]);
+      if (item === null || nodes[i].to > line.to || doc.sliceString(pos, nodes[i].from).trim() !== "") only = false;
+      else items.push(item);
       pos = nodes[i].to;
     }
-    rest += doc.sliceString(pos, line.to);
-    if (rest.trim() === "") out.set(line.number, tags);
+    if (only && doc.sliceString(pos, line.to).trim() === "") out.set(line.number, items);
   }
   return out;
 }
 
-/** 段落の中で、`[[タグ]]` だけの行が 2 行以上続くところを集める。 */
-function tagRuns(doc: Text, paragraph: SyntaxNode): BlockCandidate[] {
-  const runs: { first: number; last: number; tags: string[] }[] = [];
-  for (const [n, tags] of tagLines(doc, paragraph)) {
+/** linesOf で集めた行のうち、2 行以上続くところをまとめる。 */
+function runsOf<T>(doc: Text, lines: Map<number, T[]>): { from: number; to: number; items: T[] }[] {
+  const runs: { first: number; last: number; items: T[] }[] = [];
+  for (const [n, items] of lines) {
     const run = runs[runs.length - 1];
     if (run?.last === n - 1) {
       run.last = n;
-      run.tags.push(...tags);
+      run.items.push(...items);
     } else {
-      runs.push({ first: n, last: n, tags });
+      runs.push({ first: n, last: n, items: [...items] });
     }
   }
   return runs
     .filter((run) => run.last > run.first)
-    .map(({ first, last, tags }) => ({ kind: "tags", from: doc.line(first).from, to: doc.line(last).to, tags }));
+    .map(({ first, last, items }) => ({ from: doc.line(first).from, to: doc.line(last).to, items }));
+}
+
+/**
+ * 段落の中で `[[タグ]]` だけを書いた行を、行の番号とタグの組で返す。
+ * コードやリンクの中の `[[タグ]]` は段落の直下の BracketTag にならないので、ここには入らない。
+ */
+function tagLines(doc: Text, paragraph: SyntaxNode): Map<number, string[]> {
+  return linesOf(doc, paragraph, "BracketTag", (node) => tagOf(doc, node));
+}
+
+/** 段落の中で、`[[タグ]]` だけの行が 2 行以上続くところを集める。 */
+function tagRuns(doc: Text, paragraph: SyntaxNode): BlockCandidate[] {
+  return runsOf(doc, tagLines(doc, paragraph)).map(({ from, to, items }) => ({ kind: "tags", from, to, tags: items }));
+}
+
+/**
+ * 段落の中で、画像だけの行が 2 行以上続くところを集める。
+ *
+ * 箇条書きや引用のすぐ下に書いた行は、構文木ではその続きの段落になるが、行の頭から画像を書いていれば
+ * 含める。`- ` や `> ` の付いた行と、字下げした行は含めない。
+ */
+function imageRuns(doc: Text, paragraph: SyntaxNode): BlockCandidate[] {
+  const lines = linesOf(doc, paragraph, "Image", (node) => imageOf(doc, node));
+  for (const n of [...lines.keys()]) {
+    if (!doc.line(n).text.startsWith("![")) lines.delete(n);
+  }
+  return runsOf(doc, lines).map(({ from, to, items }) => ({ kind: "images", from, to, images: items }));
 }
 
 /**
@@ -578,12 +634,13 @@ function joinLinkCards(blocks: BlockCandidate[]): BlockCandidate[] {
 }
 
 /**
- * 行ごと置き換える候補（表・mermaid のコードブロック・URL だけの行・タグだけの行の並び）を集める。
+ * 行ごと置き換える候補（表・mermaid のコードブロック・URL だけの行・タグだけの行の並び・画像だけの行の
+ * 並び）を集める。
  *
  * 表・図・タグの並びは、文書の直下にあるものだけを置き換える（引用や箇条書きの中では行の頭に記号が付く）。
  * URL だけの行は、どこにあってもリンクカードにする。Markdown では、箇条書き・引用・表のすぐ下の行は
  * その続き、`---` のすぐ上の行は見出しとして読まれるが、空行をはさまずに書いても同じに見せる。
- * `- URL` や `> URL` のように記号の付いた行は、URL だけの行とはみなさない。
+ * `- URL` や `> URL` のように記号の付いた行は、URL だけの行とはみなさない。画像だけの行も同じに扱う。
  *
  * 本文が変わったときだけ集め直し、カーソルが動いたときは集めた候補から作り直す。
  */
@@ -632,6 +689,7 @@ function collectBlocks(state: EditorState): BlockCandidate[] {
 
         case "Paragraph": {
           if (ref.node.parent?.name === "Document") out.push(...tagRuns(doc, ref.node));
+          out.push(...imageRuns(doc, ref.node));
           return;
         }
 
@@ -653,28 +711,39 @@ function collectBlocks(state: EditorState): BlockCandidate[] {
 }
 
 /** 候補の代わりに見せる、描いた結果。 */
-function blockWidget(c: BlockCandidate, stamp: number): WidgetType {
+function blockWidget(c: BlockCandidate, host: EditorHost): WidgetType {
   switch (c.kind) {
     case "table":
-      return new TableWidget(c.source, stamp);
+      return new TableWidget(c.source, host.stamp);
     case "mermaid":
       return new MermaidWidget(c.source);
     case "linkCards":
       return new LinkCardsWidget(c.urls);
     case "tags":
-      return new TagChipsWidget(c.tags, stamp);
+      return new TagChipsWidget(c.tags, host.stamp);
+    case "images":
+      return new ImageRowWidget(c.images.map((image) => imageWidget(host, image)));
   }
 }
 
-/** 集めた候補のうち、カーソルが外れているものを描いた結果に置き換える。 */
+/**
+ * 集めた候補のうち、カーソルが外れているものを描いた結果に置き換える。
+ * 画像の並びだけは、カーソルが入って記述に戻っている間も、その下に見せておく。書き直している画像を
+ * 確かめられ、並べた画像が 1 枚ずつの大きさに広がって本文が大きく動くこともない。
+ */
 function buildBlocks(state: EditorState, candidates: readonly BlockCandidate[]): DecorationSet {
   const host = hostOf(state);
   if (!host) return Decoration.none;
   const reveal = revealer(state);
   const out: Range<Decoration>[] = [];
   for (const c of candidates) {
-    if (reveal.range(c.from, c.to)) continue;
-    const widget = blockWidget(c, host.stamp);
+    const revealed = reveal.range(c.from, c.to);
+    if (revealed && c.kind !== "images") continue;
+    const widget = blockWidget(c, host);
+    if (revealed) {
+      out.push(Decoration.widget({ widget, block: true, side: 1 }).range(c.to));
+      continue;
+    }
     // 行ごとのブロックとして置き換える。行の中に置くと、カーソル用の要素がカードの下に
     // 空の行を作ってしまう。
     out.push(Decoration.replace({ widget, block: true }).range(c.from, c.to));
@@ -711,7 +780,7 @@ const blockField = StateField.define<Blocks>({
 
 /**
  * 上下キー（Ctrl + N / Ctrl + P も）で、描いた結果に置き換えている行（表・図・リンクカード・
- * タグのチップ）へ入れるようにする。
+ * タグのチップ・画像の並び）へ入れるようにする。
  * CodeMirror は行ごとのブロックを上下の移動で飛ばすので、隣がそうした行なら、その行の端へ
  * カーソルを置く。カーソルが入ると元の記述に戻るので、そのまま書き直せる。
  */

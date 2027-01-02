@@ -2,8 +2,8 @@
  * 編集画面で、Markdown の記述の代わりに見せる部品（ウィジェット）。
  *
  * カーソルが外れている間だけ、画像の記述は画像に、`- [ ]` はチェックボックスに、
- * URL だけの行はリンクカードに、タグだけの行の並びはチップに、表と mermaid のコードブロックは
- * 描いた結果に置き換える。
+ * URL だけの行はリンクカードに、タグだけの行の並びはチップに、画像だけの行の並びは横に並べた画像に、
+ * 表と mermaid のコードブロックは描いた結果に置き換える。
  * カーソルが入ると元の記述に戻るので、そのまま書き直せる。
  */
 
@@ -249,6 +249,35 @@ export class TagChipsWidget extends WidgetType {
 
   ignoreEvent() {
     return false;
+  }
+}
+
+/**
+ * 画像だけの行の並びの代わりに、横に並べて出す画像。切り抜かずに、高さの上限をそろえて並べる。
+ * どんなに横長の画像でも 2 枚は並ぶよう、1 枚の幅は本文の半分までにする。
+ * 画像のクリックは ImageWidget が受けて画像ビューアを開き、画像の無い所をクリックすると記述を書き直せる。
+ */
+export class ImageRowWidget extends WidgetType {
+  constructor(readonly images: readonly ImageWidget[]) {
+    super();
+  }
+
+  eq(other: ImageRowWidget) {
+    return other.images.length === this.images.length && other.images.every((image, i) => image.eq(this.images[i]));
+  }
+
+  toDOM(view: EditorView) {
+    const dom = document.createElement("div");
+    dom.className =
+      "flex cursor-text flex-wrap items-start gap-2 py-2 *:max-w-[calc(50%-0.25rem)] [&_img]:my-0 [&_img]:max-h-60";
+    dom.title = "クリックで画像の記述を書き直す";
+    dom.addEventListener("mousedown", (e) => {
+      if (e.button !== 0 || e.defaultPrevented) return;
+      e.preventDefault();
+      editAt(view, dom);
+    });
+    dom.append(...this.images.map((image) => image.toDOM(view)));
+    return dom;
   }
 }
 
