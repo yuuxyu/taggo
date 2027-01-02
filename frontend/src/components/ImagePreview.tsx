@@ -159,6 +159,11 @@ export function ImagePreview({ path, alt, onClose }: Props) {
         return;
       }
       if (e.key === "ArrowLeft" || e.key === "ArrowRight") e.stopPropagation();
+      // Ctrl + [ / ] も履歴の移動に使うキーなので、同じく止める。
+      if (e.ctrlKey && (e.key === "[" || e.key === "]")) {
+        e.stopPropagation();
+        e.preventDefault();
+      }
     };
     const onMouseDown = (e: MouseEvent) => {
       if (e.button === 3 || e.button === 4) {
