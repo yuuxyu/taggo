@@ -40,13 +40,13 @@ func registerPrompts(s *mcp.Server, writable bool) {
 
 	if writable {
 		s.AddPrompt(&mcp.Prompt{
-			Name:        "write_missing_pages",
-			Title:       "まだ無いページを書く",
-			Description: "使われているのにページがまだ無いタグを選び、そのタグが何を表すのかを書いたページを作る",
+			Name:        "write_missing_notes",
+			Title:       "まだ無いノートを書く",
+			Description: "使われているのに、表すノートがまだ無いタグを選び、そのタグが何を表すのかを書いたノートを作る",
 			Arguments: []*mcp.PromptArgument{
 				{Name: "limit", Title: "数", Description: "いくつのタグについて書くか（既定 5）"},
 			},
-		}, writeMissingPages)
+		}, writeMissingNotes)
 
 		s.AddPrompt(&mcp.Prompt{
 			Name:        "connect_note",
@@ -78,7 +78,7 @@ func writeNote(_ context.Context, req *mcp.GetPromptRequest) (*mcp.GetPromptResu
    同じ話題のノートが既にあれば、新しく作るか、そのノートに書き足すかを聞く。
 2. 下書きを見せる。新しく作るなら、タイトル（＝ファイル名＝タグ）、付けるタグ、本文。
    関係するノートは [[ノート名]] か Markdown のリンクで指す。
-3. 私が了承したら、create_note か append_to_note で書く。warnings と、ページの無いタグがあれば伝える。`, topic)
+3. 私が了承したら、create_note か append_to_note で書く。warnings と、表すノートの無いタグがあれば伝える。`, topic)
 	if material := strings.TrimSpace(req.Params.Arguments["material"]); material != "" {
 		text += "\n\n元にする材料：\n" + material
 	}
@@ -96,29 +96,29 @@ func summarizeTag(writable bool) mcp.PromptHandler {
 2. このタグが何を表しているのか、ノートごとの要点（[[ノート名]] で示す）、ノートの間の食い違いや、抜けている話題を書く。
 `, tag)
 		if writable {
-			text += fmt.Sprintf(`3. タグのページ（%[1]s.md）がまだ無ければ作るか、あれば書き直すかを聞く。
-   タグのページには、そのタグが何を表すのかを書く。タグを持つノートの一覧は taggo の関連ページに出るので、本文に並べ直さない。
+			text += fmt.Sprintf(`3. タグを表すノート（%[1]s.md）がまだ無ければ作るか、あれば書き直すかを聞く。
+   タグを表すノートには、そのタグが何を表すのかを書く。タグを持つノートの一覧は taggo の関連ノートに出るので、本文に並べ直さない。
    作るときは create_note（title は %[1]s）で、書き直すときは read_note で読んでから edit_note で変えるところだけを置き換える。`, tag)
 		} else {
-			text += fmt.Sprintf(`3. タグのページ（%[1]s.md）がまだ無ければ、まとめを元にしたタグのページの下書きを見せる。
-   タグのページには、そのタグが何を表すのかを書く。タグを持つノートの一覧は taggo の関連ページに出るので、本文に並べ直さない。
+			text += fmt.Sprintf(`3. タグを表すノート（%[1]s.md）がまだ無ければ、まとめを元に、その下書きを見せる。
+   タグを表すノートには、そのタグが何を表すのかを書く。タグを持つノートの一覧は taggo の関連ノートに出るので、本文に並べ直さない。
    ノートの書き換えは taggo の画面で私がするので、書き足す文はそのまま写せる形で示す。`, tag)
 		}
 		return userPrompt("タグ「"+tag+"」をまとめる", text), nil
 	}
 }
 
-func writeMissingPages(_ context.Context, req *mcp.GetPromptRequest) (*mcp.GetPromptResult, error) {
+func writeMissingNotes(_ context.Context, req *mcp.GetPromptRequest) (*mcp.GetPromptResult, error) {
 	limit, err := intArgument(req, "limit", 5, 1, 50)
 	if err != nil {
 		return nil, err
 	}
-	text := fmt.Sprintf(`使われているのにページがまだ無いタグを、件数の多い順に %d 個まで選んで、タグのページを書きたい。
-1. list_tags（missing_page_only=true）で候補を出す。
-2. 1 つずつ get_backlinks で、そのタグを使っているノートを見て、そのタグが何を表しているのかを読み取り、短いページの下書きを作る。
-   タグを持つノートの一覧は taggo の関連ページに出るので、本文に並べ直さない。
+	text := fmt.Sprintf(`使われているのに、表すノートがまだ無いタグを、件数の多い順に %d 個まで選んで、タグを表すノートを書きたい。
+1. list_tags（missing_note_only=true）で候補を出す。
+2. 1 つずつ get_backlinks で、そのタグを使っているノートを見て、そのタグが何を表しているのかを読み取り、短いノートの下書きを作る。
+   タグを持つノートの一覧は taggo の関連ノートに出るので、本文に並べ直さない。
 3. 下書きをまとめて見せ、私が選んだものだけを create_note で作る（title はタグの表記のまま）。`, limit)
-	return userPrompt(fmt.Sprintf("まだ無いページを %d 個まで書く", limit), text), nil
+	return userPrompt(fmt.Sprintf("まだ無いノートを %d 個まで書く", limit), text), nil
 }
 
 func connectNote(_ context.Context, req *mcp.GetPromptRequest) (*mcp.GetPromptResult, error) {

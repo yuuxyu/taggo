@@ -11,14 +11,14 @@ import (
 	"github.com/yuuxyu/taggo/internal/model"
 )
 
-// SamePage は、root の直下にある、ページ名（拡張子を除いたファイル名）が name のページのファイルを集める。
+// SameNoteFiles は、root の直下にある、ノート名（拡張子を除いたファイル名）が name のノートのファイルを集める。
 //
-// ページはタグと同じく大文字小文字を区別しないので、.md と .markdown の違いに加えて、
-// 大文字小文字の違いも同じページとみなす。Linux のように大文字小文字を区別するファイルシステムでは
+// ノートはタグと同じく大文字小文字を区別しないので、.md と .markdown の違いに加えて、
+// 大文字小文字の違いも同じノートとみなす。Linux のように大文字小文字を区別するファイルシステムでは
 // 別々に並びうるので、名前を決めうちにせず列挙して比べる。同じ名前のフォルダも含む。
 //
 // 読み込みの上限で一覧に載っていないファイルも見つけられるよう、フォルダそのものを見る。
-func SamePage(root, name string) ([]fs.DirEntry, error) {
+func SameNoteFiles(root, name string) ([]fs.DirEntry, error) {
 	entries, err := os.ReadDir(root)
 	if err != nil {
 		return nil, fmt.Errorf("フォルダを読めませんでした: %w", err)

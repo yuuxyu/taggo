@@ -1,8 +1,8 @@
 /**
  * ノートの画面の左に、いつも出しておく目次。
  *
- * 上に本文の見出しを、下に関連ページのグループ（タグごと）を並べる。クリックすると、
- * その位置までスクロールする。タグのページを開くのは、本文の [[タグ]] と関連ページの見出しの役目。
+ * 上に本文の見出しを、下に関連ノートのグループ（タグごと）を並べる。クリックすると、
+ * その位置までスクロールする。タグを表すノートを開くのは、本文の [[タグ]] と関連ノートの見出しの役目。
  *
  * 項目が無いときも幅は残す。ノートを移るたびに、本文が左右に動かないようにするため。
  */
@@ -10,12 +10,12 @@
 import type { ReactNode } from "react";
 import type { RelatedGroup } from "../api/taggo";
 import type { Heading } from "../editor/outline";
-import { cardCount } from "./RelatedPages";
+import { cardCount } from "./RelatedNotes";
 
 interface Props {
-  /** 本文の見出し。本文を読み込むまでと、本文の無いページでは null。 */
+  /** 本文の見出し。本文を読み込むまでと、本文の無いノートでは null。 */
   headings: Heading[] | null;
-  /** 関連ページのグループ。 */
+  /** 関連ノートのグループ。 */
   groups: RelatedGroup[];
   onHeading: (heading: Heading) => void;
   /** 何番目のグループが押されたかを渡す。 */

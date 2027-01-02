@@ -21,12 +21,12 @@ import (
 // これを超えるファイルは読み込まず、保存もしない。名前の変更でも書き換えない。
 const MaxBytes = 8 << 20
 
-// CheckPagePath は、path を root のページのパスとして扱ってよいかを確かめる。
+// CheckNotePath は、path を root のノートのパスとして扱ってよいかを確かめる。
 //
 // 任意の場所のファイルを読み書きさせないよう、開いているフォルダの直下の
 // .md / .markdown に限る。taggo が読むのはフォルダ直下のノートだけなので、
 // サブフォルダに作っても一覧には出ない。
-func CheckPagePath(root, path string) error {
+func CheckNotePath(root, path string) error {
 	if root == "" {
 		return errors.New("フォルダが開かれていません")
 	}

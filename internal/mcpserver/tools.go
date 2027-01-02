@@ -119,7 +119,7 @@ func (t *tools) register(s *mcp.Server) {
 		Name:  "list_notes",
 		Title: "ノートの一覧",
 		Description: "ノートを一覧する。tag を渡すと、本文に [[tag]] と書かれたノート（そのタグを付けたノート）だけを返し、" +
-			"そのタグのページ（tag.md）は tag_page で別に返す。タグの大文字小文字と空白の連なりは区別しない。" +
+			"そのタグを表すノート（tag.md）は tag_note で別に返す。タグの大文字小文字と空白の連なりは区別しない。" +
 			"tag を渡さなければ、すべてのノートを並べる。",
 		InputSchema: schemaFor[listNotesInput](func(p map[string]*jsonschema.Schema) {
 			setLimit(p, notesLimits)
@@ -133,7 +133,7 @@ func (t *tools) register(s *mcp.Server) {
 		Title: "ノートを全文検索",
 		Description: "ノートを全文検索する。空白で区切った語をすべて含むノートを返す（大文字小文字は区別しない）。" +
 			"語はタイトル・ファイル名・タグ・本文全体から探す。結果には、語が見つかった行を行番号付きで 3 行まで付ける。" +
-			"検索語と同じ名前のタグのページは先頭に出す。",
+			"検索語と同じ名前のタグを表すノートは先頭に出す。",
 		InputSchema: schemaFor[searchInput](func(p map[string]*jsonschema.Schema) {
 			setLimit(p, searchLimits)
 		}),
@@ -145,8 +145,8 @@ func (t *tools) register(s *mcp.Server) {
 		Title: "ノートを読む",
 		Description: "ノートの本文（Markdown をそのまま）と、付いているタグ・リンク先・リンク元の数を返す。" +
 			"version はファイルの中身を表す値（SHA-256）。" +
-			"まだ無いページ（タグとして使われているがファイルの無いページ）を指したときは、exists が false になり、" +
-			"そのページを指しているノートの数を返す。",
+			"まだ無いノート（タグとして使われているがファイルの無いノート）を指したときは、exists が false になり、" +
+			"そのノートを指しているノートの数を返す。",
 		InputSchema: schemaFor[readNoteInput](func(p map[string]*jsonschema.Schema) {
 			p["offset"].Minimum = ptr(0.0)
 		}),
@@ -158,7 +158,7 @@ func (t *tools) register(s *mcp.Server) {
 		Title: "リンク元を調べる",
 		Description: "そのノートを指しているノート（リンク元）を返す。リンク元は 2 種類ある。" +
 			"そのノートが表すタグ（golang.md なら [[golang]]）を本文に書いたノート（via に tag）と、" +
-			"Markdown のリンクでそのノートへリンクしているノート（via に link）。まだ無いページについても調べられる。",
+			"Markdown のリンクでそのノートへリンクしているノート（via に link）。まだ無いノートについても調べられる。",
 		InputSchema: schemaFor[backlinksInput](func(p map[string]*jsonschema.Schema) {
 			setLimit(p, backlinksLimits)
 		}),
@@ -168,9 +168,9 @@ func (t *tools) register(s *mcp.Server) {
 	mcp.AddTool(s, &mcp.Tool{
 		Name:  "list_tags",
 		Title: "タグの一覧",
-		Description: "本文で使われているタグを、使われている件数と、タグのページの有無と一緒に返す。" +
+		Description: "本文で使われているタグを、使われている件数と、そのタグを表すノートの有無と一緒に返す。" +
 			"ノートを書く前に、既にあるタグの表記を確かめるのに使う。" +
-			"missing_page_only で、使われているのにページがまだ無いタグだけに絞れる。",
+			"missing_note_only で、使われているのに、表すノートがまだ無いタグだけに絞れる。",
 		InputSchema: schemaFor[listTagsInput](func(p map[string]*jsonschema.Schema) {
 			setLimit(p, tagsLimits)
 			setEnum(p["sort"], "count_desc", "name_asc")
@@ -195,7 +195,7 @@ type overviewOutput struct {
 type tagInfo struct {
 	Tag   string  `json:"tag"`
 	Count int     `json:"count" jsonschema:"このタグを付けたノートの数"`
-	Page  *string `json:"page" jsonschema:"タグのページのファイル名。まだ無ければ null"`
+	Note  *string `json:"note" jsonschema:"タグを表すノートのファイル名。まだ無ければ null"`
 }
 
 func (t *tools) overview(ctx context.Context, _ *mcp.CallToolRequest, _ struct{}) (*mcp.CallToolResult, overviewOutput, error) {
@@ -219,7 +219,7 @@ func (t *tools) overview(ctx context.Context, _ *mcp.CallToolRequest, _ struct{}
 		if st.Count == 0 || len(top) == overviewTopTags {
 			break
 		}
-		top = append(top, tagInfo{Tag: st.Tag, Count: st.Count, Page: pageName(st.Page)})
+		top = append(top, tagInfo{Tag: st.Tag, Count: st.Count, Note: noteName(st.Note)})
 	}
 
 	entries := s.Entries(store.SortModifiedDesc)
@@ -250,7 +250,7 @@ type listNotesInput struct {
 
 type listNotesOutput struct {
 	Tag        string        `json:"tag,omitempty"`
-	TagPage    *NoteSummary  `json:"tag_page,omitempty" jsonschema:"tag を渡したとき、そのタグのページ。まだ無ければ省く"`
+	TagNote    *NoteSummary  `json:"tag_note,omitempty" jsonschema:"tag を渡したとき、そのタグを表すノート。まだ無ければ省く"`
 	Notes      []NoteSummary `json:"notes"`
 	Total      int           `json:"total"`
 	NextOffset *int          `json:"next_offset,omitempty" jsonschema:"続きがあるときに、次の offset に渡す値"`
@@ -282,13 +282,13 @@ func (t *tools) listNotes(ctx context.Context, _ *mcp.CallToolRequest, in listNo
 			return nil, listNotesOutput{}, errors.New("tag にタグの名前を入れてください")
 		}
 		out.Tag = tag
-		pagePath := s.TagPagePath(tag)
-		if e, ok := s.Get(pagePath); ok {
+		notePath := s.TagNotePath(tag)
+		if e, ok := s.Get(notePath); ok {
 			summary := summarize(s, e)
-			out.TagPage = &summary
+			out.TagNote = &summary
 		}
 		entries = sortEntries(s.TaggedWith(tag), order)
-		entries = slices.DeleteFunc(entries, func(e *model.Entry) bool { return e.Path == pagePath })
+		entries = slices.DeleteFunc(entries, func(e *model.Entry) bool { return e.Path == notePath })
 	} else {
 		entries = s.Entries(order)
 	}
@@ -385,7 +385,7 @@ type readNoteInput struct {
 
 type readNoteOutput struct {
 	Name          string    `json:"name"`
-	Exists        bool      `json:"exists" jsonschema:"ファイルがあるか。false ならまだ無いページ"`
+	Exists        bool      `json:"exists" jsonschema:"ファイルがあるか。false ならまだ無いノート"`
 	Title         string    `json:"title"`
 	Modified      string    `json:"modified,omitempty"`
 	Version       string    `json:"version,omitempty" jsonschema:"ファイルの中身を表す値（SHA-256）"`
@@ -398,7 +398,7 @@ type readNoteOutput struct {
 
 type tagRef struct {
 	Tag  string  `json:"tag"`
-	Page *string `json:"page" jsonschema:"タグのページのファイル名。まだ無ければ null"`
+	Note *string `json:"note" jsonschema:"タグを表すノートのファイル名。まだ無ければ null"`
 }
 
 type linkRef struct {
@@ -423,12 +423,12 @@ func (t *tools) readNote(ctx context.Context, _ *mcp.CallToolRequest, in readNot
 		}
 		out := readNoteOutput{
 			Name:          p.name(),
-			Title:         model.PageTag(p.path),
+			Title:         model.NoteTag(p.path),
 			Tags:          []tagRef{},
 			Links:         []linkRef{},
 			BacklinkCount: backlinks,
 		}
-		return textResult(out, fmt.Sprintf("「%s」はまだ無いページです。%d 件のノートがこのページを指しています（get_backlinks で一覧できます）。",
+		return textResult(out, fmt.Sprintf("「%s」はまだ無いノートです。%d 件のノートがこのノートを指しています（get_backlinks で一覧できます）。",
 			out.Name, backlinks)), out, nil
 	}
 
@@ -448,10 +448,10 @@ func (t *tools) readNote(ctx context.Context, _ *mcp.CallToolRequest, in readNot
 		BacklinkCount: backlinks,
 	}
 	for i, tag := range e.Tags {
-		out.Tags[i] = tagRef{Tag: tag, Page: pageName(s.TagPagePath(tag))}
+		out.Tags[i] = tagRef{Tag: tag, Note: noteName(s.TagNotePath(tag))}
 	}
 	for i, link := range e.Links {
-		out.Links[i] = linkRef{Target: link, Note: pageName(s.FindNote(s.LinkPath(link, e.Path)))}
+		out.Links[i] = linkRef{Target: link, Note: noteName(s.FindNote(s.LinkPath(link, e.Path)))}
 	}
 
 	// BOM を除き、改行は LF にそろえて返す。位置（offset）は文字数で数える。
@@ -496,7 +496,7 @@ type backlinksInput struct {
 
 type backlinksOutput struct {
 	Note       string         `json:"note"`
-	Exists     bool           `json:"exists" jsonschema:"ファイルがあるか。false ならまだ無いページ"`
+	Exists     bool           `json:"exists" jsonschema:"ファイルがあるか。false ならまだ無いノート"`
 	Tag        string         `json:"tag" jsonschema:"このノートが表すタグ"`
 	Backlinks  []backlinkItem `json:"backlinks"`
 	Total      int            `json:"total"`
@@ -546,7 +546,7 @@ func (t *tools) backlinks(ctx context.Context, _ *mcp.CallToolRequest, in backli
 	return nil, backlinksOutput{
 		Note:       p.name(),
 		Exists:     p.entry != nil,
-		Tag:        model.PageTag(p.path),
+		Tag:        model.NoteTag(p.path),
 		Backlinks:  items,
 		Total:      len(links),
 		NextOffset: next,
@@ -557,7 +557,7 @@ func (t *tools) backlinks(ctx context.Context, _ *mcp.CallToolRequest, in backli
 
 type listTagsInput struct {
 	Query           string `json:"query,omitempty" jsonschema:"タグの名前の一部。含むタグだけに絞る（大文字小文字は区別しない）"`
-	MissingPageOnly bool   `json:"missing_page_only,omitempty" jsonschema:"true なら、使われているのにページがまだ無いタグだけにする"`
+	MissingNoteOnly bool   `json:"missing_note_only,omitempty" jsonschema:"true なら、使われているのに、表すノートがまだ無いタグだけにする"`
 	Sort            string `json:"sort,omitempty" jsonschema:"並び順。count_desc は使われている件数の多い順、name_asc は名前の順"`
 	limitOffset
 }
@@ -574,7 +574,7 @@ func (t *tools) listTags(ctx context.Context, _ *mcp.CallToolRequest, in listTag
 	}
 	query := strings.ToLower(strings.TrimSpace(in.Query))
 	stats := slices.DeleteFunc(t.lib.store.TagStats(), func(st store.TagStat) bool {
-		// どのノートもファイル名のタグのページなので、誰も使っていないタグまで並べると、
+		// どのノートもファイル名のタグを表すので、誰も使っていないタグまで並べると、
 		// ノートの一覧とほとんど同じになる。使われているタグだけにする。
 		if st.Count == 0 {
 			return true
@@ -582,10 +582,10 @@ func (t *tools) listTags(ctx context.Context, _ *mcp.CallToolRequest, in listTag
 		if query != "" && !strings.Contains(strings.ToLower(st.Tag), query) {
 			return true
 		}
-		if in.MissingPageOnly {
-			// ファイル名にできないタグは、ページを作れないので候補にしない。
+		if in.MissingNoteOnly {
+			// ファイル名にできないタグは、ノートを作れないので候補にしない。
 			_, named := model.TagFileName(st.Tag)
-			return st.Page != "" || !named
+			return st.Note != "" || !named
 		}
 		return false
 	})
@@ -598,7 +598,7 @@ func (t *tools) listTags(ctx context.Context, _ *mcp.CallToolRequest, in listTag
 	page, next := window(stats, in.Offset, tagsLimits.or(in.Limit))
 	tags := make([]tagInfo, len(page))
 	for i, st := range page {
-		tags[i] = tagInfo{Tag: st.Tag, Count: st.Count, Page: pageName(st.Page)}
+		tags[i] = tagInfo{Tag: st.Tag, Count: st.Count, Note: noteName(st.Note)}
 	}
 	return nil, listTagsOutput{Tags: tags, Total: len(stats), NextOffset: next}, nil
 }

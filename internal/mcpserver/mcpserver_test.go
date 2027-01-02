@@ -216,7 +216,7 @@ func TestOverview(t *testing.T) {
 		t.Fatalf("ピン留めが違う: %+v", got.Pinned)
 	}
 	if len(got.TopTags) != 2 || got.TopTags[0].Tag != "golang" || got.TopTags[0].Count != 2 ||
-		got.TopTags[0].Page == nil || *got.TopTags[0].Page != "golang.md" || got.TopTags[1].Page != nil {
+		got.TopTags[0].Note == nil || *got.TopTags[0].Note != "golang.md" || got.TopTags[1].Note != nil {
 		t.Fatalf("よく使うタグが違う: %+v", got.TopTags)
 	}
 	if names := summaryNames(got.Recent); !slices.Equal(names, []string{"b.md", "a.md", "golang.md"}) {
@@ -230,7 +230,7 @@ func TestOverview(t *testing.T) {
 	}
 }
 
-// タグで絞ると、そのタグを付けたノートだけが並び、タグのページは別に返ること。
+// タグで絞ると、そのタグを付けたノートだけが並び、タグを表すノートは別に返ること。
 func TestListNotesByTag(t *testing.T) {
 	cs, _ := newSession(t,
 		note{"Go 言語.md", "# Go 言語\n\n[[go 言語]] 自身にも付けている\n", 5},
@@ -240,8 +240,8 @@ func TestListNotesByTag(t *testing.T) {
 	)
 
 	got, _ := call[listNotesOutput](t, cs, "list_notes", map[string]any{"tag": "#GO 言語"})
-	if got.TagPage == nil || got.TagPage.Name != "Go 言語.md" {
-		t.Fatalf("タグのページが返っていない: %+v", got.TagPage)
+	if got.TagNote == nil || got.TagNote.Name != "Go 言語.md" {
+		t.Fatalf("タグを表すノートが返っていない: %+v", got.TagNote)
 	}
 	if names := summaryNames(got.Notes); !slices.Equal(names, []string{"new.md", "old.md"}) || got.Total != 2 {
 		t.Fatalf("タグを付けたノートが違う: %v (total %d)", names, got.Total)
@@ -315,9 +315,9 @@ func TestSearchNotes(t *testing.T) {
 		!strings.HasPrefix(h.Matches[0].Text, "…") || !strings.HasSuffix(h.Matches[0].Text, "…") {
 		t.Fatalf("長い行を語の前後で切り詰めていない: %q", h.Matches[0].Text)
 	}
-	// 検索語と同じ名前のタグのページを先頭に出す。
+	// 検索語と同じ名前のタグを表すノートを先頭に出す。
 	if got := search("golang"); len(got.Results) < 2 || got.Results[0].Name != "golang.md" || got.Results[1].Name != "a.md" {
-		t.Fatalf("タグのページが先頭にない: %+v", got.Results)
+		t.Fatalf("タグを表すノートが先頭にない: %+v", got.Results)
 	}
 
 	if msg := callError(t, cs, "search_notes", map[string]any{"query": "  "}); !strings.Contains(msg, "list_notes") {
@@ -342,11 +342,11 @@ func TestReadNote(t *testing.T) {
 		got.BacklinkCount != 1 || got.Truncated {
 		t.Fatalf("ノートの情報が違う: %+v", got)
 	}
-	pages := map[string]*string{}
+	notes := map[string]*string{}
 	for _, tag := range got.Tags {
-		pages[tag.Tag] = tag.Page
+		notes[tag.Tag] = tag.Note
 	}
-	if len(got.Tags) != 2 || pages["言語"] == nil || *pages["言語"] != "言語.md" || pages["未整理"] != nil {
+	if len(got.Tags) != 2 || notes["言語"] == nil || *notes["言語"] != "言語.md" || notes["未整理"] != nil {
 		t.Fatalf("タグが違う: %+v", got.Tags)
 	}
 	if len(got.Links) != 2 || *got.Links[0].Note != "impl.md" || got.Links[1].Note != nil {
@@ -363,9 +363,9 @@ func TestReadNote(t *testing.T) {
 		t.Fatalf("BOM 付きのノートが違う: %q %+v", body, bomGot)
 	}
 
-	// まだ無いページは、エラーにせず、指しているノートの数を返す。
+	// まだ無いノートは、エラーにせず、指しているノートの数を返す。
 	if got, _ := call[readNoteOutput](t, cs, "read_note", map[string]any{"note": "未整理"}); got.Exists || got.BacklinkCount != 1 {
-		t.Fatalf("まだ無いページの扱いが違う: %+v", got)
+		t.Fatalf("まだ無いノートの扱いが違う: %+v", got)
 	}
 	for _, bad := range []string{"無い", "../secret.md", `sub\a.md`, "a.txt"} {
 		callError(t, cs, "read_note", map[string]any{"note": bad})
@@ -418,12 +418,12 @@ func TestBacklinks(t *testing.T) {
 
 	missing, _ := call[backlinksOutput](t, cs, "get_backlinks", map[string]any{"note": "未整理"})
 	if missing.Exists || missing.Total != 1 || missing.Backlinks[0].Name != "draft.md" {
-		t.Fatalf("まだ無いページのリンク元が違う: %+v", missing)
+		t.Fatalf("まだ無いノートのリンク元が違う: %+v", missing)
 	}
 	callError(t, cs, "get_backlinks", map[string]any{"note": "どこにも無い"})
 }
 
-// タグを、件数とページの有無と一緒に返し、ページの無いタグだけにも絞れること。
+// タグを、件数と表すノートの有無と一緒に返し、表すノートの無いタグだけにも絞れること。
 func TestListTags(t *testing.T) {
 	cs, _ := newSession(t,
 		note{"a.md", "# A\n\n[[golang]] [[設計]] [[a/b]]\n", 0},
@@ -434,14 +434,14 @@ func TestListTags(t *testing.T) {
 	)
 
 	all, _ := call[listTagsOutput](t, cs, "list_tags", nil)
-	if all.Total != 3 || all.Tags[0].Tag != "golang" || all.Tags[0].Count != 3 || *all.Tags[0].Page != "golang.md" {
+	if all.Total != 3 || all.Tags[0].Tag != "golang" || all.Tags[0].Count != 3 || *all.Tags[0].Note != "golang.md" {
 		t.Fatalf("タグの一覧が違う: %+v", all.Tags)
 	}
 
-	// ページの無いタグの候補には、ページを作れないタグ（a/b）と、使われていないタグは入れない。
-	missing, _ := call[listTagsOutput](t, cs, "list_tags", map[string]any{"missing_page_only": true})
-	if len(missing.Tags) != 1 || missing.Tags[0].Tag != "設計" || missing.Tags[0].Page != nil {
-		t.Fatalf("ページの無いタグが違う: %+v", missing.Tags)
+	// 表すノートの無いタグの候補には、ノートを作れないタグ（a/b）と、使われていないタグは入れない。
+	missing, _ := call[listTagsOutput](t, cs, "list_tags", map[string]any{"missing_note_only": true})
+	if len(missing.Tags) != 1 || missing.Tags[0].Tag != "設計" || missing.Tags[0].Note != nil {
+		t.Fatalf("表すノートの無いタグが違う: %+v", missing.Tags)
 	}
 
 	byName, _ := call[listTagsOutput](t, cs, "list_tags", map[string]any{"query": "G", "sort": "name_asc"})

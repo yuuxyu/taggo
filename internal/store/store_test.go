@@ -239,7 +239,7 @@ func mdEntry(path, title string, links ...string) *model.Entry {
 	}
 }
 
-// 同じ名前のノートが別のフォルダにあっても、関連ページが混ざらないこと。
+// 同じ名前のノートが別のフォルダにあっても、関連ノートが混ざらないこと。
 // リンクはファイル名ではなく、リンク元から見たパスで解決する。
 func TestRelatedResolvesLinkPaths(t *testing.T) {
 	s := newTestStore(t)
@@ -259,7 +259,7 @@ func TestRelatedResolvesLinkPaths(t *testing.T) {
 	if got := groupSummary(s.Related(source)); len(got) != 1 || got[0] != "リンク先 README.md" {
 		t.Fatalf("リンク先が同じフォルダの README になっていない: %v", got)
 	}
-	if got := s.Related(mdEntry(here, "A の説明")).Groups; len(got) != 1 || got[0].Pages[0].Path != source.Path {
+	if got := s.Related(mdEntry(here, "A の説明")).Groups; len(got) != 1 || got[0].Notes[0].Path != source.Path {
 		t.Fatalf("同じフォルダの README にリンク元が集まっていない: %+v", got)
 	}
 	if got := s.Related(mdEntry(elsewhere, "B の説明")).Groups; len(got) != 0 {
@@ -276,10 +276,10 @@ func rootEntry(name string, daysAgo int, tags []string, links ...string) *model.
 	return e
 }
 
-// groupSummary は関連ページのグループを、比べやすい 1 行ずつの文字列にする。
+// groupSummary は関連ノートのグループを、比べやすい 1 行ずつの文字列にする。
 // 「タグ [先頭のカード] ノート, ノート」の形で、まだ無いものは ? を付ける。
 func groupSummary(r Related) []string {
-	name := func(p RelatedPage) string {
+	name := func(p RelatedNote) string {
 		if p.Path == "" {
 			return "?" + p.Title
 		}
@@ -291,11 +291,11 @@ func groupSummary(r Related) []string {
 		if g.Tag == "" {
 			line = "リンク先"
 		}
-		if g.Page != nil {
-			line += " [" + name(*g.Page) + "]"
+		if g.Note != nil {
+			line += " [" + name(*g.Note) + "]"
 		}
-		names := make([]string, len(g.Pages))
-		for i, p := range g.Pages {
+		names := make([]string, len(g.Notes))
+		for i, p := range g.Notes {
 			names[i] = name(p)
 		}
 		line += " " + strings.Join(names, ",")
@@ -304,7 +304,7 @@ func groupSummary(r Related) []string {
 	return out
 }
 
-// 関連ページは「タグのページと、そのタグを持つノート」をタグごとにまとめ、
+// 関連ノートは「タグを表すノートと、そのタグを持つノート」をタグごとにまとめ、
 // 最後に Markdown のリンクでつながるノートをまとめること。
 // 同じタグを多く持つノートほど先に来て、前のグループに出したノートは後に出さないこと。
 func TestRelatedGroupsByTag(t *testing.T) {
@@ -315,12 +315,12 @@ func TestRelatedGroupsByTag(t *testing.T) {
 	self := rootEntry("self.md", 0, []string{"go", "設計", "a/b"}, "./linked.md", "./まだ無い.md", "./both.md")
 	entries := []*model.Entry{
 		self,
-		rootEntry("go.md", 9, nil), // go のページ
+		rootEntry("go.md", 9, nil), // go のノート
 		rootEntry("both.md", 5, []string{"go", "設計"}),           // 2 つ重なる
 		rootEntry("newer.md", 1, []string{"go"}),                // 1 つ重なる・新しい
 		rootEntry("older.md", 3, []string{"Go"}),                // 1 つ重なる・古い
 		rootEntry("linked.md", 2, []string{"go"}),               // リンクもしているが、go のグループが先
-		rootEntry("design.md", 1, []string{"設計"}),               // 設計のページはまだ無い
+		rootEntry("design.md", 1, []string{"設計"}),               // 設計のノートはまだ無い
 		rootEntry("slash.md", 1, []string{"a/b"}),               // ファイル名にできないタグ
 		rootEntry("backlink.md", 1, nil, "./self.md"),           // リンク元
 		rootEntry("other.md", 1, []string{"料理"}, "./design.md"), // 無関係
@@ -344,23 +344,23 @@ func TestRelatedGroupsByTag(t *testing.T) {
 		t.Fatalf("グループが違う:\ngot:\n%s\nwant:\n%s", strings.Join(groupSummary(got), "\n"), strings.Join(want, "\n"))
 	}
 	if strings.Join(got.MissingTags, ",") != "設計" {
-		t.Fatalf("ページの無いタグが違う: %v", got.MissingTags)
+		t.Fatalf("表すノートの無いタグが違う: %v", got.MissingTags)
 	}
 	if strings.Join(got.MissingLinks, ",") != "./まだ無い.md" {
 		t.Fatalf("行き先の無いリンクが違う: %v", got.MissingLinks)
 	}
 }
 
-// タグのページでは、そのタグを持つノートと、Markdown のリンクでリンクしているノートが、
+// タグを表すノートでは、そのタグを持つノートと、Markdown のリンクでリンクしているノートが、
 // どちらもリンク元として最初のグループに並ぶこと。先頭のカードは自分なので置かない。
 func TestRelatedOwnTagGroup(t *testing.T) {
 	s := newTestStore(t)
 	if err := s.Reset("root"); err != nil {
 		t.Fatal(err)
 	}
-	page := rootEntry("Golang.md", 9, []string{"言語"})
+	note := rootEntry("Golang.md", 9, []string{"言語"})
 	if err := s.PutAll([]*model.Entry{
-		page,
+		note,
 		rootEntry("a.md", 2, []string{"golang"}),
 		rootEntry("b.md", 1, []string{"golang", "言語"}),
 		rootEntry("言語.md", 1, nil),
@@ -375,7 +375,7 @@ func TestRelatedOwnTagGroup(t *testing.T) {
 		"#golang linking.md,b.md,a.md",
 		"#言語 [言語.md] c.md",
 	}
-	if got := groupSummary(s.Related(page)); strings.Join(got, "\n") != strings.Join(want, "\n") {
+	if got := groupSummary(s.Related(note)); strings.Join(got, "\n") != strings.Join(want, "\n") {
 		t.Fatalf("グループが違う:\ngot:\n%s\nwant:\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))
 	}
 }
@@ -398,7 +398,7 @@ func TestRelatedGroupsListEveryNote(t *testing.T) {
 		t.Fatal(err)
 	}
 	groups := s.Related(self).Groups
-	if len(groups) != 2 || len(groups[0].Pages) != count || len(groups[1].Pages) != count {
+	if len(groups) != 2 || len(groups[0].Notes) != count || len(groups[1].Notes) != count {
 		t.Fatalf("並んでいないノートがある: %v", groupSummary(s.Related(self)))
 	}
 
@@ -409,14 +409,14 @@ func TestRelatedGroupsListEveryNote(t *testing.T) {
 	}
 }
 
-// 検索語がタグの名前と一致するときは、そのタグのページ（同じ名前のノート）が
+// 検索語がタグの名前と一致するときは、そのタグを表すノート（同じ名前のノート）が
 // 並び順にかかわらず先頭に別枠で出ること。
-func TestSearchPutsTagPageFirst(t *testing.T) {
+func TestSearchPutsTagNoteFirst(t *testing.T) {
 	s := newTestStore(t)
 	seed(t, s)
-	// 古いうえに名前順でも後ろに来るページにして、並び順では先頭にならないようにする。
-	page := newEntry("Golang.md", "Go 言語", 30, nil)
-	if err := s.Put(page); err != nil {
+	// 古いうえに名前順でも後ろに来るノートにして、並び順では先頭にならないようにする。
+	note := newEntry("Golang.md", "Go 言語", 30, nil)
+	if err := s.Put(note); err != nil {
 		t.Fatalf("投入に失敗: %v", err)
 	}
 
@@ -427,14 +427,14 @@ func TestSearchPutsTagPageFirst(t *testing.T) {
 		}
 		got := paths(r)
 		if len(got) != 3 || got[0] != "Golang.md" || r.Head != 1 {
-			t.Fatalf("%s: タグのページが先頭に来ていない: %v (head=%d)", sort, got, r.Head)
+			t.Fatalf("%s: タグを表すノートが先頭に来ていない: %v (head=%d)", sort, got, r.Head)
 		}
 	}
 
 	// 一部だけ一致しても先頭には出さない。
 	r, _ := s.Search(SearchOptions{Query: "gola"})
 	if r.Head != 0 {
-		t.Fatalf("部分一致でタグのページが先頭に出ている: %v", paths(r))
+		t.Fatalf("部分一致でタグを表すノートが先頭に出ている: %v", paths(r))
 	}
 }
 
@@ -468,23 +468,23 @@ func TestSearchPins(t *testing.T) {
 	}
 }
 
-// タグのページのパスを、タグの大文字小文字や空白の揺れを無視して引けること。
-func TestTagPagePath(t *testing.T) {
+// タグを表すノートのパスを、タグの大文字小文字や空白の揺れを無視して引けること。
+func TestTagNotePath(t *testing.T) {
 	s := newTestStore(t)
-	page := mdEntry(filepath.Join("root", "開発 メモ.md"), "開発メモ")
-	if err := s.Put(page); err != nil {
+	note := mdEntry(filepath.Join("root", "開発 メモ.md"), "開発メモ")
+	if err := s.Put(note); err != nil {
 		t.Fatal(err)
 	}
-	if got := s.TagPagePath("  開発   メモ "); got != page.Path {
-		t.Fatalf("タグのページが引けない: %q", got)
+	if got := s.TagNotePath("  開発   メモ "); got != note.Path {
+		t.Fatalf("タグを表すノートが引けない: %q", got)
 	}
-	if got := s.TagPagePath("開発"); got != "" {
-		t.Fatalf("別のタグでページが引けてしまう: %q", got)
+	if got := s.TagNotePath("開発"); got != "" {
+		t.Fatalf("別のタグでノートが引けてしまう: %q", got)
 	}
-	if err := s.Delete(page.Path); err != nil {
+	if err := s.Delete(note.Path); err != nil {
 		t.Fatal(err)
 	}
-	if got := s.TagPagePath("開発 メモ"); got != "" {
-		t.Fatalf("消したページが残っている: %q", got)
+	if got := s.TagNotePath("開発 メモ"); got != "" {
+		t.Fatalf("消したノートが残っている: %q", got)
 	}
 }

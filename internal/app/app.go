@@ -33,7 +33,7 @@ const (
 	// EventPinsChanged はピン留めが変わったことを伝える。taggo からの操作のほか、
 	// フォルダの設定ファイル（.taggo.json）が外で書き換えられたときにも送る。
 	EventPinsChanged = "pins:changed"
-	// EventEntryRenamed はページの名前を変えたことを伝える。
+	// EventEntryRenamed はノートの名前を変えたことを伝える。
 	EventEntryRenamed = "entry:renamed"
 	// EventBeforeClose はウィンドウを閉じようとしていることを伝える。
 	// 画面は書きかけのノートを保存してから、終了（runtime の Quit）を呼び直す。
@@ -75,7 +75,7 @@ type App struct {
 	pinMu sync.Mutex
 	// writeMu はノートへの書き込み（名前の変更に伴う書き換えと、編集画面からの保存）を
 	// 1 つずつにする。名前の変更は、ノートを読んでから書き換えるまでの間に保存が割り込むと、
-	// 保存した内容を古い内容で上書きしてしまうため。ページの削除も、保存がファイルを作り直さないよう
+	// 保存した内容を古い内容で上書きしてしまうため。ノートの削除も、保存がファイルを作り直さないよう
 	// これで 1 つずつにする。
 	writeMu sync.Mutex
 
@@ -88,7 +88,7 @@ type App struct {
 	// heldEvents は、画面がイベントを受け取れるようになる前に起きたこと。古い順に並ぶ。
 	heldEvents []heldEvent
 
-	// trash はページを削除するときに、ファイルをごみ箱へ移す。テストでは、ごみ箱を使わずに消す関数に差し替える。
+	// trash はノートを削除するときに、ファイルをごみ箱へ移す。テストでは、ごみ箱を使わずに消す関数に差し替える。
 	trash func(path string) error
 }
 
@@ -391,18 +391,18 @@ func (a *App) Entry(path string) (*model.Entry, error) {
 	return e, nil
 }
 
-// RelatedPages は、そのノートの関連ページをグループに分けて返す。ノートの画面の本文の下に並べる。
+// RelatedNotes は、そのノートの関連ノートをグループに分けて返す。ノートの画面の本文の下に並べる。
 //
-// まだ無いページ（LinkedPage や TagPage が返したもの）でも、そのページを指しているノートや、
-// そのページが表すタグを持つノートを返す。
-func (a *App) RelatedPages(path string) store.Related {
+// まだ無いノート（LinkedNote や TagNote が返したもの）でも、そのノートを指しているノートや、
+// そのノートが表すタグを持つノートを返す。
+func (a *App) RelatedNotes(path string) store.Related {
 	if e, ok := a.store.Get(path); ok {
 		return a.store.Related(e)
 	}
-	if a.checkPagePath(path) != nil {
+	if a.checkNotePath(path) != nil {
 		return store.EmptyRelated()
 	}
-	return a.store.Related(a.pageAt(path))
+	return a.store.Related(a.noteAt(path))
 }
 
 // LinkPreview は、Markdown 本文に URL だけを書いた行をリンクカードにするための

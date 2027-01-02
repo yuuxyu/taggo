@@ -83,7 +83,7 @@ func (a *App) ReadNote(path string) (*NoteContent, error) {
 // 書き込みは同じフォルダの一時ファイルに書いてから置き換える。元のファイルの先頭に
 // BOM があれば付け直す。保存したエントリはウォッチャーを待たずに一覧へ反映する。
 func (a *App) SaveNote(path, content, baseVersion string) (*SaveResult, error) {
-	if err := a.checkPagePath(path); err != nil {
+	if err := a.checkNotePath(path); err != nil {
 		return nil, err
 	}
 	// ほかで消されたノートを、保存で生き返らせない。
@@ -154,7 +154,7 @@ func (a *App) SaveNote(path, content, baseVersion string) (*SaveResult, error) {
 // 名前は保存した日時（20261011-153000.png）にし、同じ名前のファイルがあれば -2, -3 … を付ける。
 // 拡張子は中身の形式から決める。
 func (a *App) SaveImage(notePath, data string) (string, error) {
-	if err := a.checkPagePath(notePath); err != nil {
+	if err := a.checkNotePath(notePath); err != nil {
 		return "", err
 	}
 	tooLarge := fmt.Errorf("画像が大きすぎて保存できません (%d MB 超)", maxImageBytes>>20)
@@ -206,7 +206,7 @@ func saveNewFile(dir, base, ext string, data []byte) (string, error) {
 }
 
 // TagNames は、本文に [[ と入力したときの補完に出すタグの候補を返す。
-// 使われているタグと、ページのあるタグを、使われている件数の多い順に並べる。
+// 使われているタグと、表すノートのあるタグを、使われている件数の多い順に並べる。
 func (a *App) TagNames() []string {
 	return a.store.TagNames()
 }

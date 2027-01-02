@@ -7,7 +7,7 @@ import (
 )
 
 // 扱えるのは、開いているフォルダの直下の Markdown だけであること。
-func TestCheckPagePath(t *testing.T) {
+func TestCheckNotePath(t *testing.T) {
 	root := filepath.Join(t.TempDir(), "notes")
 	tests := []struct {
 		path string
@@ -21,11 +21,11 @@ func TestCheckPagePath(t *testing.T) {
 		{filepath.Join(filepath.Dir(root), "notes2", "a.md"), false},
 	}
 	for _, tt := range tests {
-		if err := CheckPagePath(root, tt.path); (err == nil) != tt.ok {
-			t.Errorf("CheckPagePath(%q) = %v, 扱えるか %v のはず", tt.path, err, tt.ok)
+		if err := CheckNotePath(root, tt.path); (err == nil) != tt.ok {
+			t.Errorf("CheckNotePath(%q) = %v, 扱えるか %v のはず", tt.path, err, tt.ok)
 		}
 	}
-	if err := CheckPagePath("", filepath.Join(root, "a.md")); err == nil {
+	if err := CheckNotePath("", filepath.Join(root, "a.md")); err == nil {
 		t.Error("フォルダが開かれていないのに扱えることになった")
 	}
 }

@@ -36,7 +36,7 @@ type writeResult struct {
 	Version         string   `json:"version" jsonschema:"この呼び出しのあとのファイルの版。続けて edit_note を呼ぶときは base_version に渡せる"`
 	TagsAdded       []string `json:"tags_added" jsonschema:"この書き込みで付いたタグ"`
 	TagsRemoved     []string `json:"tags_removed" jsonschema:"この書き込みで外れたタグ"`
-	MissingTagPages []string `json:"missing_tag_pages" jsonschema:"付いたタグのうち、ページがまだ無いもの"`
+	MissingTagNotes []string `json:"missing_tag_notes" jsonschema:"付いたタグのうち、表すノートがまだ無いもの"`
 	MissingLinks    []string `json:"missing_links" jsonschema:"足したリンクのうち、行き先のノートがまだ無いもの"`
 	Warnings        []string `json:"warnings" jsonschema:"気をつけること"`
 	Content         string   `json:"content,omitempty" jsonschema:"dry_run のとき、書き込むはずの中身"`
@@ -52,29 +52,29 @@ func writing(title string, destructive, idempotent bool) *mcp.ToolAnnotations {
 	}
 }
 
-// loadNote は、書き換えるノートと、その今の中身を読む。まだ無いページは書き換えられない。
-func (t *tools) loadNote(note string) (page, []byte, error) {
+// loadNote は、書き換えるノートと、その今の中身を読む。まだ無いノートは書き換えられない。
+func (t *tools) loadNote(note string) (noteRef, []byte, error) {
 	s := t.lib.store
 	p, err := resolve(s, note)
 	if err != nil {
-		return page{}, nil, err
+		return noteRef{}, nil, err
 	}
 	if p.entry == nil {
 		if len(s.Backlinks(p.asEntry())) == 0 {
-			return page{}, nil, errNotFound(note)
+			return noteRef{}, nil, errNotFound(note)
 		}
-		return page{}, nil, fmt.Errorf("「%s」はまだ無いページです。新しく作るなら create_note を使ってください", p.name())
+		return noteRef{}, nil, fmt.Errorf("「%s」はまだ無いノートです。新しく作るなら create_note を使ってください", p.name())
 	}
 	raw, err := notefile.ReadLimited(p.path)
 	if err != nil {
-		return page{}, nil, fmt.Errorf("「%s」を読めませんでした: %w", p.name(), err)
+		return noteRef{}, nil, fmt.Errorf("「%s」を読めませんでした: %w", p.name(), err)
 	}
 	return p, raw, nil
 }
 
 // finish は、書き換えたあとの中身 data を（dry_run でなければ）書き込み、結果を作る。
 // original は読んだときの中身。中身が変わらなければ書き込まない（同期サービスに無駄な更新を送らないため）。
-func (t *tools) finish(p page, original, data []byte, dryRun bool) (writeResult, error) {
+func (t *tools) finish(p noteRef, original, data []byte, dryRun bool) (writeResult, error) {
 	if len(data) > notefile.MaxBytes {
 		return writeResult{}, fmt.Errorf("書き換えると %d バイトを超えるため、書き込めません", notefile.MaxBytes)
 	}
@@ -147,8 +147,8 @@ var (
 )
 
 // report は、書く前の中身 before と書いたあとの中身 after を比べて、付いたタグ・外れたタグ・
-// ページの無いタグ・行き先の無いリンク・気をつけることをまとめる。新しいノートなら before は nil。
-// 書いたあとに呼ぶと、書いたノート自身もページとして数える。
+// 表すノートの無いタグ・行き先の無いリンク・気をつけることをまとめる。新しいノートなら before は nil。
+// 書いたあとに呼ぶと、書いたノート自身も、タグを表すノートとして数える。
 func (t *tools) report(path string, before, after []byte, isNew bool) writeResult {
 	s := t.lib.store
 	root := s.Root()
@@ -156,7 +156,7 @@ func (t *tools) report(path string, before, after []byte, isNew bool) writeResul
 		Name:            filepath.Base(path),
 		TagsAdded:       []string{},
 		TagsRemoved:     []string{},
-		MissingTagPages: []string{},
+		MissingTagNotes: []string{},
 		MissingLinks:    []string{},
 		Warnings:        []string{},
 	}
@@ -164,15 +164,15 @@ func (t *tools) report(path string, before, after []byte, isNew bool) writeResul
 
 	beforeTags, afterTags := model.NormalizeTags(b.Tags), model.NormalizeTags(a.Tags)
 	had, has := tagKeys(beforeTags), tagKeys(afterTags)
-	own := model.TagKey(model.PageTag(path))
+	own := model.TagKey(model.NoteTag(path))
 	for _, tag := range afterTags {
 		key := model.TagKey(tag)
 		if had[key] {
 			continue
 		}
 		out.TagsAdded = append(out.TagsAdded, tag)
-		if _, named := model.TagFileName(tag); named && key != own && s.TagPagePath(tag) == "" {
-			out.MissingTagPages = append(out.MissingTagPages, tag)
+		if _, named := model.TagFileName(tag); named && key != own && s.TagNotePath(tag) == "" {
+			out.MissingTagNotes = append(out.MissingTagNotes, tag)
 		}
 	}
 	for _, tag := range beforeTags {
@@ -190,9 +190,9 @@ func (t *tools) report(path string, before, after []byte, isNew bool) writeResul
 			continue
 		}
 		target := s.LinkPath(link, path)
-		if notefile.CheckPagePath(root, target) != nil {
+		if notefile.CheckNotePath(root, target) != nil {
 			out.Warnings = append(out.Warnings, fmt.Sprintf("リンク「%s」は、サブフォルダかフォルダの外を指しています。"+
-				"taggo が扱うのはフォルダ直下のノートだけなので、関連ページには出ません", link))
+				"taggo が扱うのはフォルダ直下のノートだけなので、関連ノートには出ません", link))
 			continue
 		}
 		if !store.SameNote(target, path) && s.FindNote(target) == "" {

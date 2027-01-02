@@ -11,7 +11,7 @@ import (
 	"github.com/yuuxyu/taggo/internal/trash"
 )
 
-// DeleteResult はページを削除した結果。
+// DeleteResult はノートを削除した結果。
 type DeleteResult struct {
 	// Cancelled は、ごみ箱の無いドライブで、完全に消す確認を利用者がやめたこと。
 	// ファイルは何も変わっていない。
@@ -20,17 +20,17 @@ type DeleteResult struct {
 	Warning string `json:"warning,omitempty"`
 }
 
-// DeletePage は、path のページのファイルをごみ箱へ移し、一覧から除く。
+// DeleteNote は、path のノートのファイルをごみ箱へ移し、一覧から除く。
 //
-// ほかのノートにある、このページを指す [[タグ]] とリンクは書き換えない。
-// それらは、まだ無いページを指すようになる。ピン留めしていれば外す。
+// ほかのノートにある、このノートを指す [[タグ]] とリンクは書き換えない。
+// それらは、まだ無いノートを指すようになる。ピン留めしていれば外す。
 //
 // 利用者が確かめたうえで呼ぶこと。ごみ箱へ移すので、元に戻すときはごみ箱から戻す。
-func (a *App) DeletePage(path string) (*DeleteResult, error) {
+func (a *App) DeleteNote(path string) (*DeleteResult, error) {
 	a.writeMu.Lock()
 	defer a.writeMu.Unlock()
 
-	if err := a.checkPagePath(path); err != nil {
+	if err := a.checkNotePath(path); err != nil {
 		return nil, err
 	}
 	a.mu.Lock()
@@ -62,7 +62,7 @@ func (a *App) DeletePage(path string) (*DeleteResult, error) {
 	return result, nil
 }
 
-// unpinDeleted は、削除したページをピン留めしていれば、設定ファイルから外す。
+// unpinDeleted は、削除したノートをピン留めしていれば、設定ファイルから外す。
 // 外せなかったときは、その理由を返す。
 func (a *App) unpinDeleted(entry *model.Entry) string {
 	if !a.store.IsPinned(entry.Path) {

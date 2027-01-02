@@ -163,12 +163,12 @@ function linkMark(host: EditorHost, href: string, hidden: boolean) {
   });
 }
 
-/** `[[タグ]]` の文字に付ける見た目。ページがまだ無いタグは赤みがかった色にする。 */
+/** `[[タグ]]` の文字に付ける見た目。表すノートがまだ無いタグは赤みがかった色にする。 */
 function tagMark(host: EditorHost, tag: string, hidden: boolean) {
   const missing = host.missingTags.has(tag.toLowerCase());
   let title = missing
-    ? `「${tag}」のページはまだありません。クリックで開くと作成できます`
-    : `「${tag}」のページを開く`;
+    ? `「${tag}」のノートはまだありません。クリックで開くと作成できます`
+    : `「${tag}」のノートを開く`;
   if (!hidden) title += "（Ctrl + クリック）";
   return Decoration.mark({
     class: `${missing ? MISSING_LINK : INTERNAL_LINK} cursor-pointer`,
@@ -673,7 +673,7 @@ const clickHandler = EditorView.domEventHandlers({
 
 /**
  * カーソルのある `[[タグ]]`・リンク・URL の行き先を開く（Ctrl + O）。
- * `[[タグ]]` はそのタグのページを、ノートへのリンクはそのノートを、外部リンクは既定のブラウザで開く。
+ * `[[タグ]]` はそのタグを表すノートを、ノートへのリンクはそのノートを、外部リンクは既定のブラウザで開く。
  * カーソルの左右どちらに接していてもよい。何も無ければ何もしない。
  */
 export const followAtCursor: Command = (view) => {

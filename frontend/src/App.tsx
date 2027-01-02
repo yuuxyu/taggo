@@ -16,14 +16,14 @@ import {
   XMarkIcon,
 } from "@heroicons/react/20/solid";
 import {
-  createPage,
-  deletePage,
+  createNote,
+  deleteNote,
   Events,
   getEntry,
   on,
   setPinned,
-  linkedPage,
-  tagPage,
+  linkedNote,
+  tagNote,
   takeStartupWarnings,
   type Entry,
   type EntryChanged,
@@ -39,7 +39,7 @@ import { DetailPanel } from "./components/DetailPanel";
 import { HistoryNav } from "./components/HistoryNav";
 import { KeyHelpDialog } from "./components/KeyHelpDialog";
 import { LoadMoreBanner, NotLoadedHint } from "./components/LoadMore";
-import { NewTagPageBar } from "./components/NewTagPageBar";
+import { NewTagNoteBar } from "./components/NewTagNoteBar";
 import { RenameDialog } from "./components/RenameDialog";
 import { SearchBar } from "./components/SearchBar";
 import { SettingsDialog } from "./components/SettingsDialog";
@@ -83,15 +83,15 @@ export default function App({ initialSettings }: Props) {
   } = history;
   const historyIndex = history.index;
   const detailPath = current.kind === "note" ? current.path : null;
-  // 履歴にあるノートのエントリ。リンク先やタグのページは絞り込みの外にあることが多く、
+  // 履歴にあるノートのエントリ。リンク先やタグを表すノートは絞り込みの外にあることが多く、
   // 一覧から開いたノートも、別の検索をすると一覧から外れる。戻ったときにも開けるよう、
   // 一覧とは別に持っておく。
   const [visited, setVisited] = useState<ReadonlyMap<string, Entry>>(new Map());
   // 「すべて読み込む」の確認ダイアログを出しているか。
   const [confirmLoadAll, setConfirmLoadAll] = useState(false);
-  // 名前の変更ダイアログで名前を変えようとしているページ。
+  // 名前の変更ダイアログで名前を変えようとしているノート。
   const [renaming, setRenaming] = useState<Entry | null>(null);
-  // 削除の確認ダイアログで削除しようとしているページ。
+  // 削除の確認ダイアログで削除しようとしているノート。
   const [deleting, setDeleting] = useState<Entry | null>(null);
   // オーバーレイを閉じたあと、キー入力の行き先を検索バーへ戻すための合図。
   const [focusSignal, setFocusSignal] = useState(0);
@@ -175,8 +175,8 @@ export default function App({ initialSettings }: Props) {
     [],
   );
 
-  // ページの名前を変えたら、履歴と手元のエントリを新しいパスへ付け替える。
-  // 古いパスは消えたものとして扱わないので、見ていたページはそのまま開いたままになる。
+  // ノートの名前を変えたら、履歴と手元のエントリを新しいパスへ付け替える。
+  // 古いパスは消えたものとして扱わないので、見ていたノートはそのまま開いたままになる。
   useEffect(
     () =>
       on<EntryRenamed>(Events.entryRenamed, ({ from, to, entry }) => {
@@ -205,14 +205,14 @@ export default function App({ initialSettings }: Props) {
   }, [detailPath, detailEntry, removeFromHistory]);
 
   /**
-   * ページ（まだ無いページを含む）を開き、履歴に積む。
+   * ノート（まだ無いノートを含む）を開き、履歴に積む。
    * 一覧に載っていればその項目を開く。どちらでも、戻ってきたときに開けるよう持っておく。
    */
   const openEntry = useCallback(
     (entry: Entry) => {
-      const page = findByPath(entries, entry.path) ?? entry;
-      setVisited((prev) => new Map(prev).set(page.path, page));
-      pushNote(page.path, page.title);
+      const note = findByPath(entries, entry.path) ?? entry;
+      setVisited((prev) => new Map(prev).set(note.path, note));
+      pushNote(note.path, note.title);
     },
     [entries, pushNote],
   );
@@ -355,12 +355,12 @@ export default function App({ initialSettings }: Props) {
 
   // ノート間のリンクをたどる。行き先のパスが分かっていればそれを開く。
   // 一覧の外にあっても、登録済みのノートならそのまま開ける。行き先がまだ無ければ、
-  // ファイルは作らずに「まだ無いページ」として開く（作るのはそのページのボタンから）。
+  // ファイルは作らずに「まだ無いノート」として開く（作るのはそのノートのボタンから）。
   const handleFollowLink = useCallback(
     async (from: string, link: string, path?: string) => {
       if (path !== undefined && (await openPath(path))) return;
       try {
-        openEntry(await linkedPage(from, link));
+        openEntry(await linkedNote(from, link));
       } catch (err) {
         notify("error", String(err));
       }
@@ -368,12 +368,12 @@ export default function App({ initialSettings }: Props) {
     [notify, openPath, openEntry],
   );
 
-  // 本文の [[タグ]] と、関連ページの見出しのタグから、そのタグのページを開く。
-  // ページがあればそれを、無ければ「まだ無いページ」として開く。
+  // 本文の [[タグ]] と、関連ノートの見出しのタグから、そのタグを表すノートを開く。
+  // ノートがあればそれを、無ければ「まだ無いノート」として開く。
   const handleFollowTag = useCallback(
     async (tag: string) => {
       try {
-        openEntry(await tagPage(tag));
+        openEntry(await tagNote(tag));
       } catch (err) {
         notify("error", String(err));
       }
@@ -381,18 +381,18 @@ export default function App({ initialSettings }: Props) {
     [notify, openEntry],
   );
 
-  // まだ無いページの md ファイルを作って、本文を書き始められるようにする。
-  // まだ無いページとして開いていたなら、作ったページの知らせでそのまま編集画面に切り替わる。
-  // 検索結果の上のボタンから作ったときは、作ったページを開く。
-  const handleCreatePage = useCallback(
+  // まだ無いノートの md ファイルを作って、本文を書き始められるようにする。
+  // まだ無いノートとして開いていたなら、作ったノートの知らせでそのまま編集画面に切り替わる。
+  // 検索結果の上のボタンから作ったときは、作ったノートを開く。
+  const handleCreateNote = useCallback(
     async (entry: Entry) => {
       try {
-        const result = await createPage(entry.path);
-        const page = result.entry;
-        if (!page) return;
-        if (result.created) requestEditorFocus(page.path);
-        if (detailPath !== page.path) openEntry(page);
-        if (!result.created) notify("info", `「${page.name}」は既にあるため、そのページを開きました。`);
+        const result = await createNote(entry.path);
+        const note = result.entry;
+        if (!note) return;
+        if (result.created) requestEditorFocus(note.path);
+        if (detailPath !== note.path) openEntry(note);
+        if (!result.created) notify("info", `「${note.name}」は既にあるため、そのノートを開きました。`);
       } catch (err) {
         notify("error", String(err));
       }
@@ -439,13 +439,13 @@ export default function App({ initialSettings }: Props) {
 
   const cancelDelete = useCallback(() => setDeleting(null), []);
 
-  // ページのファイルをごみ箱へ移す。一覧と、開いていたノートの画面は、削除の変更イベントで
+  // ノートのファイルをごみ箱へ移す。一覧と、開いていたノートの画面は、削除の変更イベントで
   // 閉じる（見ていたノートが消えたときと同じく、手前の画面へ戻る）。
   const handleDelete = useCallback(
     async (entry: Entry) => {
       setDeleting(null);
       try {
-        const result = await deletePage(entry.path);
+        const result = await deleteNote(entry.path);
         if (result.cancelled) return;
         notify("info", `「${entry.name}」をごみ箱へ移しました。`);
         if (result.warning) notify("error", result.warning);
@@ -458,41 +458,41 @@ export default function App({ initialSettings }: Props) {
 
   const hasFolder = (library.status?.root ?? "") !== "";
 
-  // 検索語と同じ名前のタグのページが結果の先頭に無ければ、まだ無いページとして取り寄せ、
+  // 検索語と同じ名前のタグを表すノートが結果の先頭に無ければ、まだ無いノートとして取り寄せ、
   // 作成を促す帯を出す。ファイル名にできない検索語では取り寄せに失敗するので、何も出さない。
   // 取り寄せは検索語が変わるたびに走るので、どの検索語に対するものかも一緒に持つ。
   const { resultQuery, head } = library;
-  const lacksTagPage = hasFolder && resultQuery.trim() !== "" && head === 0;
-  const [newTagPage, setNewTagPage] = useState<{ query: string; page: Entry } | null>(null);
+  const lacksTagNote = hasFolder && resultQuery.trim() !== "" && head === 0;
+  const [newTagNote, setNewTagNote] = useState<{ query: string; note: Entry } | null>(null);
   useEffect(() => {
-    if (!lacksTagPage) return;
+    if (!lacksTagNote) return;
     let stale = false;
-    tagPage(resultQuery).then(
-      (page) => {
-        if (!stale) setNewTagPage(page.missing ? { query: resultQuery, page } : null);
+    tagNote(resultQuery).then(
+      (note) => {
+        if (!stale) setNewTagNote(note.missing ? { query: resultQuery, note } : null);
       },
       () => {
-        if (!stale) setNewTagPage(null);
+        if (!stale) setNewTagNote(null);
       },
     );
     return () => {
       stale = true;
     };
-  }, [lacksTagPage, resultQuery]);
-  const shownNewTagPage =
-    lacksTagPage && newTagPage?.query === resultQuery ? newTagPage.page : null;
+  }, [lacksTagNote, resultQuery]);
+  const shownNewTagNote =
+    lacksTagNote && newTagNote?.query === resultQuery ? newTagNote.note : null;
 
-  // 検索バーで Enter を押したとき、「タグ.md を作成する」が出ていれば、そのページを作る。
-  // 打ったばかりで結果がまだ追いついていないときは、前の検索語のページを作らないよう何もしない。
+  // 検索バーで Enter を押したとき、「タグ.md を作成する」が出ていれば、そのノートを作る。
+  // 打ったばかりで結果がまだ追いついていないときは、前の検索語のノートを作らないよう何もしない。
   // 続けて押しても 1 回だけ作る。
   const creatingFromSearch = useRef(false);
   const handleSearchEnter = useCallback(() => {
-    if (!shownNewTagPage || resultQuery !== query || creatingFromSearch.current) return;
+    if (!shownNewTagNote || resultQuery !== query || creatingFromSearch.current) return;
     creatingFromSearch.current = true;
-    void handleCreatePage(shownNewTagPage).finally(() => {
+    void handleCreateNote(shownNewTagNote).finally(() => {
       creatingFromSearch.current = false;
     });
-  }, [shownNewTagPage, resultQuery, query, handleCreatePage]);
+  }, [shownNewTagNote, resultQuery, query, handleCreateNote]);
 
   const remaining = library.status?.remaining ?? 0;
   // 読み込み中は重ねて始められないので、続きを読む操作は出さないか押せなくする。
@@ -593,7 +593,7 @@ export default function App({ initialSettings }: Props) {
         />
       )}
 
-      {shownNewTagPage && <NewTagPageBar page={shownNewTagPage} onCreate={handleCreatePage} />}
+      {shownNewTagNote && <NewTagNoteBar note={shownNewTagNote} onCreate={handleCreateNote} />}
 
       <main className="flex min-h-0 flex-1 flex-col bg-canvas">
         {!hasFolder ? (
@@ -663,7 +663,7 @@ export default function App({ initialSettings }: Props) {
           onHome={goHome}
           onFollowLink={(link, path) => void handleFollowLink(detailEntry.path, link, path)}
           onFollowTag={(tag) => void handleFollowTag(tag)}
-          onCreatePage={handleCreatePage}
+          onCreateNote={handleCreateNote}
           pinned={library.pins.has(detailEntry.path)}
           onTogglePin={(pinned) => handleTogglePin(detailEntry, pinned)}
           onRename={() => startRename(detailEntry)}
@@ -704,7 +704,7 @@ export default function App({ initialSettings }: Props) {
           title={`「${deleting.name}」を削除しますか？`}
           lines={[
             "ファイルをごみ箱へ移します。元に戻すときは、ごみ箱から戻してください。",
-            "このページを指す [[タグ]] とリンクは書き換えません。まだ無いページを指すようになります。",
+            "このノートを指す [[タグ]] とリンクは書き換えません。まだ無いノートを指すようになります。",
           ]}
           confirmLabel="削除する"
           onConfirm={() => void handleDelete(deleting)}

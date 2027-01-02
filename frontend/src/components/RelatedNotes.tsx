@@ -1,18 +1,18 @@
 /**
- * ノートの画面の本文の下に並べる関連ページ。
+ * ノートの画面の本文の下に並べる関連ノート。
  *
- * タグごとに「そのタグのページと、そのタグを持つノート」を 1 つのグループにして、
+ * タグごとに「そのタグを表すノートと、そのタグを持つノート」を 1 つのグループにして、
  * カードのグリッドで並べる。タグは本文の [[タグ]] で付けたもの。
- * グループの先頭のカードがタグのページで、その後ろに、開いているノートと同じタグを
+ * グループの先頭のカードがタグを表すノートで、その後ろに、開いているノートと同じタグを
  * 多く持つノートほど先に並ぶ。前のグループに出したノートは後のグループには出さない。
  *
  * 一番上のグループは、開いているノートを指しているノート（リンク元）で、開いているノートが
  * 表すタグを持つノートと、Markdown のリンクでリンクしているノートの両方が入る。
  * 最後に、開いているノートが Markdown のリンクでリンクしているノート（リンク先）のグループを置く。
  *
- * 行き先がまだ存在しないもの（ページの無いタグや、行き先の無いリンク）も、
+ * 行き先がまだ存在しないもの（表すノートの無いタグや、行き先の無いリンク）も、
  * 書きかけのメモでは珍しくないため、「まだ無いノート」として控えめに出す。
- * クリックすると、ファイルは作らずに、まだ無いページとして開く。
+ * クリックすると、ファイルは作らずに、まだ無いノートとして開く。
  *
  * 件数に上限は無く、つながるノートはすべて並べる。
  *
@@ -24,24 +24,24 @@ import { memo, useEffect, useState, type CSSProperties, type KeyboardEvent } fro
 import { LinkIcon } from "@heroicons/react/16/solid";
 import {
   Events,
-  getRelatedPages,
+  getRelatedNotes,
   on,
   type Entry,
   type EntryChanged,
   type Related,
   type RelatedGroup,
-  type RelatedPage,
+  type RelatedNote,
 } from "../api/taggo";
 import { normalizeTag } from "../bracketTags";
 import { focusByKey } from "../keyFocus";
 import { Card, CARD_GAP, CARD_HEIGHT, CARD_MIN_WIDTH, CARD_SELECTOR } from "./Card";
 
 interface GroupProps {
-  /** 開いているページの名前（拡張子を除いたファイル名）。 */
-  pageName: string;
+  /** 開いているノートの名前（拡張子を除いたファイル名）。 */
+  noteName: string;
   /** カードを開く。行き先がまだ無いものでは path が空になる。 */
-  onOpen: (page: RelatedPage) => void;
-  /** タグのページを開く。グループの見出しから使う。 */
+  onOpen: (note: RelatedNote) => void;
+  /** タグを表すノートを開く。グループの見出しから使う。 */
   onFollowTag: (tag: string) => void;
 }
 
@@ -63,7 +63,7 @@ function focusCard(card: HTMLElement) {
   card.scrollIntoView({ block: "nearest" });
 }
 
-/** container の中の先頭の関連ページのカードへフォーカスを移す。カードが無ければ false を返す。 */
+/** container の中の先頭の関連ノートのカードへフォーカスを移す。カードが無ければ false を返す。 */
 export function focusFirstRelatedCard(container: HTMLElement | null): boolean {
   const card = container?.querySelector<HTMLElement>(CARD_SELECTOR);
   if (!card) return false;
@@ -91,7 +91,7 @@ export function relatedCardTop(container: HTMLElement | null, key: string): numb
   return relatedItems(container).find((el) => el.dataset.relatedKey === key)?.getBoundingClientRect().top ?? null;
 }
 
-/** どのノートの関連ページかを一緒に持つ。別のノートへ移った直後に、前のノートのものを出さないため。 */
+/** どのノートの関連ノートかを一緒に持つ。別のノートへ移った直後に、前のノートのものを出さないため。 */
 interface Loaded {
   path: string;
   related: Related;
@@ -103,20 +103,20 @@ function keepIfSame(prev: Loaded | null, next: Loaded): Loaded {
 }
 
 /**
- * 関連ページを読み込む。読み込むまでは null を返す。
+ * 関連ノートを読み込む。読み込むまでは null を返す。
  * 一覧が入れ替わってもリンク関係は変わらないので、開いているノートだけを見る。
  */
-export function useRelatedPages(entry: Entry): Related | null {
+export function useRelatedNotes(entry: Entry): Related | null {
   const [loaded, setLoaded] = useState<Loaded | null>(null);
 
-  // 同じノートを保存して読み直す間は、今の並びを出しておく。空にすると関連ページのカードが
+  // 同じノートを保存して読み直す間は、今の並びを出しておく。空にすると関連ノートのカードが
   // 描き直しで消え、Ctrl + N でフォーカスを当てたカード（本文から移るときに、本文の書きかけを
   // 保存する）からフォーカスが外れてしまう。
   const { path } = entry;
   const related = loaded?.path === path ? loaded.related : null;
   useEffect(() => {
     let cancelled = false;
-    void getRelatedPages(path).then((got) => {
+    void getRelatedNotes(path).then((got) => {
       if (!cancelled) setLoaded((prev) => keepIfSame(prev, { path, related: got }));
     });
     return () => {
@@ -133,7 +133,7 @@ export function useRelatedPages(entry: Entry): Related | null {
     let cancelled = false;
     const off = on<EntryChanged>(Events.entryChanged, (change) => {
       if (change.removed || change.path === path) return;
-      void getRelatedPages(path).then((got) => {
+      void getRelatedNotes(path).then((got) => {
         if (!cancelled) setLoaded((prev) => keepIfSame(prev, { path, related: got }));
       });
     });
@@ -154,26 +154,26 @@ export function missingLinksOf(related: Related | null): ReadonlySet<string> {
   return new Set((related?.missingLinks ?? []).map((link) => link.toLowerCase()));
 }
 
-/** ページがまだ無いタグを、本文の [[タグ]] と突き合わせられる形（小文字）で集める。 */
+/** 表すノートがまだ無いタグを、本文の [[タグ]] と突き合わせられる形（小文字）で集める。 */
 export function missingTagsOf(related: Related | null): ReadonlySet<string> {
   return new Set((related?.missingTags ?? []).map((tag) => tag.toLowerCase()));
 }
 
-/** グリッドのカード 1 枚。head はグループの先頭に置くタグのページ。 */
+/** グリッドのカード 1 枚。head はグループの先頭に置く、タグを表すノート。 */
 function RelatedCard({
-  page,
+  note,
   head,
   onOpen,
-}: { page: RelatedPage; head?: boolean } & Pick<GroupProps, "onOpen">) {
+}: { note: RelatedNote; head?: boolean } & Pick<GroupProps, "onOpen">) {
   // 行き先がまだ無いものは、Go 側で path を省いて返す。
-  const { path, relPath = "" } = page;
-  const name = page.target || page.tag || page.title;
+  const { path, relPath = "" } = note;
+  const name = note.target || note.tag || note.title;
   return (
     <li className="min-w-0" data-related-key={path ?? name}>
       <Card
-        item={page}
-        title={page.title}
-        note={path ? { ...page, path, relPath } : null}
+        item={note}
+        title={note.title}
+        note={path ? { ...note, path, relPath } : null}
         accent={head}
         tooltip={path ? relPath : `「${name}」はまだありません。クリックで開くと、md ファイルを作成できます`}
         onOpen={onOpen}
@@ -183,18 +183,18 @@ function RelatedCard({
 }
 
 /** グループに並べるカードの枚数。 */
-export const cardCount = (group: RelatedGroup) => (group.page ? 1 : 0) + group.pages.length;
+export const cardCount = (group: RelatedGroup) => (group.note ? 1 : 0) + group.notes.length;
 
 function Group({
   group,
   lazy,
-  pageName,
+  noteName,
   onOpen,
   onFollowTag,
 }: { group: RelatedGroup; lazy: boolean } & GroupProps) {
   const tag = group.tag;
-  // 開いているページ自身のタグの見出しは、押しても移る先が無いのでリンクにしない。
-  const own = tag !== undefined && tag.toLowerCase() === normalizeTag(pageName).toLowerCase();
+  // 開いているノート自身のタグの見出しは、押しても移る先が無いのでリンクにしない。
+  const own = tag !== undefined && tag.toLowerCase() === normalizeTag(noteName).toLowerCase();
 
   return (
     <section
@@ -213,7 +213,7 @@ function Group({
           <button
             type="button"
             className="text-left wrap-anywhere text-accent-ink hover:underline"
-            title={`「${tag}」のページを開く`}
+            title={`「${tag}」のノートを開く`}
             onClick={() => onFollowTag(tag)}
           >
             #{tag}
@@ -236,9 +236,9 @@ function Group({
           } as CSSProperties
         }
       >
-        {group.page && <RelatedCard page={group.page} head onOpen={onOpen} />}
-        {group.pages.map((page) => (
-          <RelatedCard key={`${page.path}\u0000${page.target}`} page={page} onOpen={onOpen} />
+        {group.note && <RelatedCard note={group.note} head onOpen={onOpen} />}
+        {group.notes.map((note) => (
+          <RelatedCard key={`${note.path}\u0000${note.target}`} note={note} onOpen={onOpen} />
         ))}
       </ul>
     </section>
@@ -246,7 +246,7 @@ function Group({
 }
 
 /** 件数が多いと描き直しが重いので、本文を打つたびに描き直さないよう memo にしてある。 */
-export const RelatedPages = memo(function RelatedPages({ related, onExitTop, ...groupProps }: Props) {
+export const RelatedNotes = memo(function RelatedNotes({ related, onExitTop, ...groupProps }: Props) {
   // Ctrl + N / Ctrl + P で、フォーカスするカードを並び順の次 / 前へ移す。
   // グループの見出しなど、カードの外にフォーカスがあるときは、その前後のカードへ移す。
   const onKeyDown = (e: KeyboardEvent<HTMLDivElement>) => {

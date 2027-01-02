@@ -5,7 +5,7 @@ const maxNameBytes = 255
 
 // SamePath は、a と b が同じファイルを指すパスかを判定する。
 //
-// Linux ではパスの大文字小文字を区別する。foo.md と Foo.md は同じタグのページだが、
+// Linux ではパスの大文字小文字を区別する。foo.md と Foo.md は同じタグを表すノートだが、
 // ファイルとしては別なので、読み書きする先を決めるときは混ぜない。
 func SamePath(a, b string) bool { return a == b }
 

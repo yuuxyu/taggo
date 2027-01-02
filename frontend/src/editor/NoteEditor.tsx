@@ -65,11 +65,11 @@ interface Props {
    * path を省くと、行き先がまだ無いノートとして（ファイルは作らずに）開く。
    */
   onFollowLink: (link: string, path?: string) => void;
-  /** `[[タグ]]` のページを開く。まだ無ければ、まだ無いページとして開く。 */
+  /** `[[タグ]]` が指すノートを開く。まだ無ければ、まだ無いノートとして開く。 */
   onFollowTag: (tag: string) => void;
   /** 行き先がまだ無いリンク（小文字にしたもの）。本文では色を変えて示す。 */
   missingLinks: ReadonlySet<string>;
-  /** ページがまだ無いタグ（小文字にしたもの）。本文の `[[タグ]]` の色を変えて示す。 */
+  /** 表すノートがまだ無いタグ（小文字にしたもの）。本文の `[[タグ]]` の色を変えて示す。 */
   missingTags: ReadonlySet<string>;
   /** 本文中の画像を画像ビューアで開く。 */
   onOpenImage: (path: string, alt?: string) => void;
@@ -83,11 +83,11 @@ interface Props {
   /** 本文の中を探した結果の件数や、今いる場所が変わるたびに呼ぶ。 */
   onFindChange?: (status: FindStatus) => void;
   /**
-   * 本文の末尾で Ctrl + N を押したときに、本文の下（関連ページ）へフォーカスを移す。
+   * 本文の末尾で Ctrl + N を押したときに、本文の下（関連ノート）へフォーカスを移す。
    * 移す先が無ければ false を返す。
    */
   onExitBottom?: () => boolean;
-  /** 増えるたびに、本文の末尾にカーソルを置いてフォーカスを移す合図（関連ページから Ctrl + P で戻るとき）。 */
+  /** 増えるたびに、本文の末尾にカーソルを置いてフォーカスを移す合図（関連ノートから Ctrl + P で戻るとき）。 */
   focusEndSignal?: number;
   ref?: Ref<EditorHandle>;
 }
@@ -535,8 +535,8 @@ export function NoteEditor({
 
   // フォーカスがどこにも無いとき（一覧から開いた直後など）に Enter / Ctrl + M / Ctrl + N を押すと、
   // 本文の先頭にカーソルを置いて書き始められるようにする。ほかの画面（画像ビューア・ダイアログ・履歴の
-  // 一覧）が重なっているときと、ボタンや関連ページのカードなどにフォーカスがあるときは、そちらの働きを
-  // 優先する（関連ページのカードでの Ctrl + N は、次のカードへ移る）。
+  // 一覧）が重なっているときと、ボタンや関連ノートのカードなどにフォーカスがあるときは、そちらの働きを
+  // 優先する（関連ノートのカードでの Ctrl + N は、次のカードへ移る）。
   useEffect(() => {
     if (status !== "ready") return;
     const onKeyDown = (e: KeyboardEvent) => {
@@ -564,7 +564,7 @@ export function NoteEditor({
     return () => window.removeEventListener("keydown", onKeyDown);
   }, [status]);
 
-  // 関連ページから Ctrl + P で戻ってきたら、本文の末尾にカーソルを置く。
+  // 関連ノートから Ctrl + P で戻ってきたら、本文の末尾にカーソルを置く。
   useEffect(() => {
     const view = viewRef.current;
     if (focusEndSignal === 0 || !view || status !== "ready") return;

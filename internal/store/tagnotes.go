@@ -6,10 +6,10 @@ import (
 	"github.com/yuuxyu/taggo/internal/model"
 )
 
-// tagPageKey は、そのノートがページとして表しているタグのキーを返す。
+// tagNoteKey は、そのノートが表しているタグのキーを返す。
 // ファイル名（拡張子を除く）がタグを表す。
-func tagPageKey(e *model.Entry) string {
-	return model.TagKey(model.PageTag(e.Path))
+func tagNoteKey(e *model.Entry) string {
+	return model.TagKey(model.NoteTag(e.Path))
 }
 
 // FindNote は、path のノートを読み込んでいれば、その実際のパスを返す。無ければ空を返す。
@@ -21,16 +21,16 @@ func (s *Store) FindNote(path string) string {
 	return pickPath(s.notePaths[noteKey(path)], path)
 }
 
-// TagPagePath は、タグ tag を表すページ（ファイル名がそのタグのノート）のパスを返す。
+// TagNotePath は、タグ tag を表すノート（ファイル名がそのタグのノート）のパスを返す。
 // 読み込んだノートの中に無ければ空を返す。
-func (s *Store) TagPagePath(tag string) string {
+func (s *Store) TagNotePath(tag string) string {
 	key := model.TagKey(tag)
 	if key == "" {
 		return ""
 	}
 	s.mu.RLock()
 	defer s.mu.RUnlock()
-	return pickTagPage(s.tagPages[key], tag)
+	return pickTagNote(s.tagNotes[key], tag)
 }
 
 // SameNote は、a と b が同じノートを指しているかを判定する。
@@ -39,7 +39,7 @@ func SameNote(a, b string) bool {
 	return noteKey(a) == noteKey(b)
 }
 
-// TagNames は、使われているタグと、ページのあるタグ（ノートのファイル名）の表記を返す。
+// TagNames は、使われているタグと、表すノートのあるタグ（ノートのファイル名）の表記を返す。
 // 本文に [[ と入力したときの補完の候補に使う。
 //
 // 大文字小文字と空白の連なりだけが違うものは 1 つにまとめ、本文で使われている表記を
@@ -48,13 +48,13 @@ func (s *Store) TagNames() []string {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 
-	spelling := make(map[string]string, len(s.tagCounts)+len(s.tagPages))
+	spelling := make(map[string]string, len(s.tagCounts)+len(s.tagNotes))
 	for key, tag := range s.tagSpelling {
 		spelling[key] = tag
 	}
-	for key, paths := range s.tagPages {
+	for key, paths := range s.tagNotes {
 		if _, ok := spelling[key]; !ok {
-			spelling[key] = model.PageTag(pickOne(paths))
+			spelling[key] = model.NoteTag(pickOne(paths))
 		}
 	}
 

@@ -164,39 +164,39 @@ func TestSaveImageRejectsNonImage(t *testing.T) {
 	}
 }
 
-// まだ無いページを作ると、その場で一覧に載ること。既にあるファイルは書き換えないこと。
-func TestCreatePage(t *testing.T) {
+// まだ無いノートを作ると、その場で一覧に載ること。既にあるファイルは書き換えないこと。
+func TestCreateNote(t *testing.T) {
 	a, root := newTestApp(t, map[string]string{"a.md": "# A\n"})
-	path := filepath.Join(root, "新しいページ.md")
+	path := filepath.Join(root, "新しいノート.md")
 
-	res, err := a.CreatePage(path)
+	res, err := a.CreateNote(path)
 	if err != nil {
 		t.Fatalf("作成に失敗: %v", err)
 	}
-	if !res.Created || res.Entry == nil || res.Entry.Title != "新しいページ" {
+	if !res.Created || res.Entry == nil || res.Entry.Title != "新しいノート" {
 		t.Fatalf("作成の結果が想定外: %+v", res)
 	}
 	if _, ok := a.store.Get(path); !ok {
-		t.Fatal("作ったページが一覧に載っていない")
+		t.Fatal("作ったノートが一覧に載っていない")
 	}
 
-	again, err := a.CreatePage(path)
+	again, err := a.CreateNote(path)
 	if err != nil || again.Created {
-		t.Fatalf("既にあるページ: %+v %v", again, err)
+		t.Fatalf("既にあるノート: %+v %v", again, err)
 	}
 }
 
-// 補完の候補には、使われているタグとページのあるタグを、使われている件数の多い順に並べること。
+// 補完の候補には、使われているタグと表すノートのあるタグを、使われている件数の多い順に並べること。
 func TestTagNames(t *testing.T) {
 	a, _ := newTestApp(t, map[string]string{
 		"a.md":   "# A\n\n[[Go]] [[設計]]\n",
 		"b.md":   "# B\n\n[[go]]\n",
-		"ページ.md": "# ページ\n",
+		"ノート.md": "# ノート\n",
 	})
 
 	got := a.TagNames()
 	// 大文字小文字だけ違うものは 1 つにまとめる。
-	want := []string{"Go", "設計", "a", "b", "ページ"}
+	want := []string{"Go", "設計", "a", "b", "ノート"}
 	if got[0] != "Go" || len(got) != len(want) {
 		t.Fatalf("候補が想定外: %v", got)
 	}

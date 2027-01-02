@@ -10,34 +10,34 @@ import (
 	"github.com/yuuxyu/taggo/internal/folderconf"
 )
 
-// ページの名前を変えると、ファイル名と、そのページを指す参照がすべて新しい名前になること。
-func TestRenamePage(t *testing.T) {
+// ノートの名前を変えると、ファイル名と、そのノートを指す参照がすべて新しい名前になること。
+func TestRenameNote(t *testing.T) {
 	a, root := newTestApp(t, map[string]string{
-		"page.md":  "# page\n\n本文。[[golang]]\n",
-		"a.md":     "# A\n\n[[page]] と [page](./page.md) と [詳しく](page.md#節)\n",
-		"b.md":     "# B\n\n`[[page]]` は書き換えない。\n",
+		"note.md":  "# note\n\n本文。[[golang]]\n",
+		"a.md":     "# A\n\n[[note]] と [note](./note.md) と [詳しく](note.md#節)\n",
+		"b.md":     "# B\n\n`[[note]]` は書き換えない。\n",
 		"other.md": "# その他\n\n[[golang]]\n",
 	})
-	if err := a.SetPinned(filepath.Join(root, "page.md"), true); err != nil {
+	if err := a.SetPinned(filepath.Join(root, "note.md"), true); err != nil {
 		t.Fatalf("ピン留めに失敗: %v", err)
 	}
 
-	plan, err := a.PlanRename(filepath.Join(root, "page.md"), " 新しい  名前 ")
+	plan, err := a.PlanRename(filepath.Join(root, "note.md"), " 新しい  名前 ")
 	if err != nil {
 		t.Fatalf("見込みの計算に失敗: %v", err)
 	}
-	if plan.From != "page" || plan.To != "新しい 名前" {
+	if plan.From != "note" || plan.To != "新しい 名前" {
 		t.Fatalf("名前が違う: %+v", plan)
 	}
-	if want := []string{"a.md", "page.md"}; !reflect.DeepEqual(plan.Notes, want) {
+	if want := []string{"a.md", "note.md"}; !reflect.DeepEqual(plan.Notes, want) {
 		t.Fatalf("書き換えるノート: got %v, want %v", plan.Notes, want)
 	}
 	// 見込みを出すだけでは、ファイルは変えない。
-	if _, err := os.Stat(filepath.Join(root, "page.md")); err != nil {
+	if _, err := os.Stat(filepath.Join(root, "note.md")); err != nil {
 		t.Fatalf("見込みの計算でファイルが変わった: %v", err)
 	}
 
-	result, err := a.RenamePage(filepath.Join(root, "page.md"), " 新しい  名前 ")
+	result, err := a.RenameNote(filepath.Join(root, "note.md"), " 新しい  名前 ")
 	if err != nil {
 		t.Fatalf("名前の変更に失敗: %v", err)
 	}
@@ -49,7 +49,7 @@ func TestRenamePage(t *testing.T) {
 	want := map[string]string{
 		"新しい 名前.md": "# 新しい 名前\n\n本文。[[golang]]\n",
 		"a.md":      "# A\n\n[[新しい 名前]] と [新しい 名前](./新しい%20名前.md) と [詳しく](新しい%20名前.md#節)\n",
-		"b.md":      "# B\n\n`[[page]]` は書き換えない。\n",
+		"b.md":      "# B\n\n`[[note]]` は書き換えない。\n",
 		"other.md":  "# その他\n\n[[golang]]\n",
 	}
 	for name, content := range want {
@@ -61,12 +61,12 @@ func TestRenamePage(t *testing.T) {
 			t.Errorf("%s の中身が違う\n got: %q\nwant: %q", name, got, content)
 		}
 	}
-	if _, err := os.Stat(filepath.Join(root, "page.md")); !os.IsNotExist(err) {
+	if _, err := os.Stat(filepath.Join(root, "note.md")); !os.IsNotExist(err) {
 		t.Fatalf("元のファイルが残っている: %v", err)
 	}
 
 	// 一覧（DB）も新しい名前に付け替わり、書き換えたノートのタグも新しくなる。
-	if _, ok := a.store.Get(filepath.Join(root, "page.md")); ok {
+	if _, ok := a.store.Get(filepath.Join(root, "note.md")); ok {
 		t.Fatal("DB に元のエントリが残っている")
 	}
 	if e, ok := a.store.Get(newPath); !ok || e.Title != "新しい 名前" {
@@ -90,12 +90,12 @@ func TestRenamePage(t *testing.T) {
 }
 
 // 大文字小文字だけを変えられること。
-func TestRenamePageCaseOnly(t *testing.T) {
+func TestRenameNoteCaseOnly(t *testing.T) {
 	a, root := newTestApp(t, map[string]string{
-		"page.md": "# page\n",
-		"a.md":    "[[page]]\n",
+		"note.md": "# note\n",
+		"a.md":    "[[note]]\n",
 	})
-	if _, err := a.RenamePage(filepath.Join(root, "page.md"), "Page"); err != nil {
+	if _, err := a.RenameNote(filepath.Join(root, "note.md"), "Note"); err != nil {
 		t.Fatalf("名前の変更に失敗: %v", err)
 	}
 	entries, err := os.ReadDir(root)
@@ -106,26 +106,26 @@ func TestRenamePageCaseOnly(t *testing.T) {
 	for _, e := range entries {
 		names = append(names, e.Name())
 	}
-	if !reflect.DeepEqual(names, []string{"Page.md", "a.md"}) {
+	if !reflect.DeepEqual(names, []string{"Note.md", "a.md"}) {
 		t.Fatalf("ファイル名が想定外: %v", names)
 	}
-	if got, _ := os.ReadFile(filepath.Join(root, "a.md")); string(got) != "[[Page]]\n" {
+	if got, _ := os.ReadFile(filepath.Join(root, "a.md")); string(got) != "[[Note]]\n" {
 		t.Fatalf("参照が書き換わっていない: %q", got)
 	}
 }
 
 // 使えない名前や、既にある名前には変えないこと。
-func TestRenamePageRejects(t *testing.T) {
+func TestRenameNoteRejects(t *testing.T) {
 	a, root := newTestApp(t, map[string]string{
-		"page.md":        "# page\n",
+		"note.md":        "# note\n",
 		"exists.md":      "# exists\n",
 		"other.markdown": "# other\n",
-		"a.md":           "[[page]]\n",
+		"a.md":           "[[note]]\n",
 	})
-	path := filepath.Join(root, "page.md")
+	path := filepath.Join(root, "note.md")
 	cases := map[string]string{
 		"空":              "  ",
-		"同じ名前":           "page",
+		"同じ名前":           "note",
 		"既にある":           "Exists",
 		"拡張子違いで既にある":     "other",
 		"ファイル名に使えない文字":   "a/b",
@@ -135,11 +135,11 @@ func TestRenamePageRejects(t *testing.T) {
 		if _, err := a.PlanRename(path, newName); err == nil {
 			t.Errorf("%s: 見込みの計算でエラーにならない", name)
 		}
-		if _, err := a.RenamePage(path, newName); err == nil {
+		if _, err := a.RenameNote(path, newName); err == nil {
 			t.Errorf("%s: エラーにならない", name)
 		}
 	}
-	if got, _ := os.ReadFile(filepath.Join(root, "a.md")); !strings.Contains(string(got), "[[page]]") {
+	if got, _ := os.ReadFile(filepath.Join(root, "a.md")); !strings.Contains(string(got), "[[note]]") {
 		t.Fatalf("断ったのに参照を書き換えた: %q", got)
 	}
 	if _, err := os.Stat(path); err != nil {

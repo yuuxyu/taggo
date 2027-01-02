@@ -20,19 +20,19 @@ export interface EditorHost {
    * path を省くと、行き先がまだ無いノートとして開く。
    */
   onFollowLink: (link: string, path?: string) => void;
-  /** `[[タグ]]` のページを開く。 */
+  /** `[[タグ]]` が指すノートを開く。 */
   onFollowTag: (tag: string) => void;
   /** 本文中の画像を画像ビューアで開く。 */
   onOpenImage: (path: string, alt?: string) => void;
   /**
-   * 本文の末尾で Ctrl + N を押したとき、本文の下（関連ページ）へフォーカスを移す。
+   * 本文の末尾で Ctrl + N を押したとき、本文の下（関連ノート）へフォーカスを移す。
    * 移せなければ false を返し、ふつうのカーソル移動に任せる。
    */
   onExitBottom?: () => boolean;
   onError: (message: string) => void;
   /** 行き先がまだ無いリンク（小文字にしたもの）。 */
   missingLinks: ReadonlySet<string>;
-  /** ページがまだ無いタグ（小文字にしたもの）。 */
+  /** 表すノートがまだ無いタグ（小文字にしたもの）。 */
   missingTags: ReadonlySet<string>;
   /**
    * missingLinks / missingTags が変わるたびに増やす番号。

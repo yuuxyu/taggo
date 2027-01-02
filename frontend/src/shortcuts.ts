@@ -54,9 +54,9 @@ export const SHORTCUT_GROUPS: ShortcutGroup[] = [
     ],
   },
   {
-    title: "関連ページ",
+    title: "関連ノート",
     items: [
-      { keys: ["Ctrl + N"], label: "本文の末尾で押すと、関連ページへ移る" },
+      { keys: ["Ctrl + N"], label: "本文の末尾で押すと、関連ノートへ移る" },
       { keys: ["Ctrl + N", "Ctrl + P"], label: "次・前のカードへ移る（先頭の前は本文の末尾）" },
       { keys: ["Enter"], label: "選んでいるカードを開く" },
     ],

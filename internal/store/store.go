@@ -57,9 +57,9 @@ type Store struct {
 	// notePaths はリンクの順引き。Markdown の拡張子を除いた小文字のパスから、
 	// その実体のパスを引く。
 	notePaths map[string]map[string]struct{}
-	// tagPages はタグのページの索引。ファイル名が表すタグ（小文字）から、そのノートの
+	// tagNotes はタグを表すノートの索引。ファイル名が表すタグ（小文字）から、そのノートの
 	// パスを引く。a.md と a.markdown のように同じタグを表すファイルが並びうるので集合で持つ。
-	tagPages map[string]map[string]struct{}
+	tagNotes map[string]map[string]struct{}
 	// searchTexts は検索用の本文（model.Entry.SearchText）。ノートのパスから引く。
 	// 検索は 1 文字打つたびに走るので、ファイルを読み直さずに済むようメモリに持つ。
 	searchTexts map[string]string
@@ -83,7 +83,7 @@ func Open() (*Store, error) {
 		tagged:      map[string]map[string]struct{}{},
 		backlinks:   map[string]map[string]struct{}{},
 		notePaths:   map[string]map[string]struct{}{},
-		tagPages:    map[string]map[string]struct{}{},
+		tagNotes:    map[string]map[string]struct{}{},
 		searchTexts: map[string]string{},
 	}
 	if err := s.createIndexes(); err != nil {
@@ -133,7 +133,7 @@ func (s *Store) Reset(root string) error {
 	s.tagged = map[string]map[string]struct{}{}
 	s.backlinks = map[string]map[string]struct{}{}
 	s.notePaths = map[string]map[string]struct{}{}
-	s.tagPages = map[string]map[string]struct{}{}
+	s.tagNotes = map[string]map[string]struct{}{}
 	s.searchTexts = map[string]string{}
 	s.pins = nil
 	s.root = root
@@ -296,8 +296,8 @@ func (s *Store) indexDerived(e *model.Entry) {
 		addPath(s.backlinks, linkTarget(link, e.Path, s.root), e.Path)
 	}
 	addPath(s.notePaths, noteKey(e.Path), e.Path)
-	if key := tagPageKey(e); key != "" {
-		addPath(s.tagPages, key, e.Path)
+	if key := tagNoteKey(e); key != "" {
+		addPath(s.tagNotes, key, e.Path)
 	}
 	s.searchTexts[e.Path] = e.SearchText
 }
@@ -319,8 +319,8 @@ func (s *Store) unindexDerived(e *model.Entry) {
 		removePath(s.backlinks, linkTarget(link, e.Path, s.root), e.Path)
 	}
 	removePath(s.notePaths, noteKey(e.Path), e.Path)
-	if key := tagPageKey(e); key != "" {
-		removePath(s.tagPages, key, e.Path)
+	if key := tagNoteKey(e); key != "" {
+		removePath(s.tagNotes, key, e.Path)
 	}
 	delete(s.searchTexts, e.Path)
 }

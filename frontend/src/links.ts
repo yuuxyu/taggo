@@ -47,7 +47,7 @@ export function safeDecodeURI(s: string): string {
  */
 export const INTERNAL_LINK = "text-accent-ink no-underline hover:underline";
 
-/** 行き先がまだ無いページへのリンクの見た目。赤みがかった色で、点線の下線を常に出す。 */
+/** 行き先がまだ無いノートへのリンクの見た目。赤みがかった色で、点線の下線を常に出す。 */
 export const MISSING_LINK = "text-danger underline decoration-dashed";
 
 /** 既定のブラウザで開く外部リンクの見た目。行き先の記号「↗」は呼び出し側で添える。 */

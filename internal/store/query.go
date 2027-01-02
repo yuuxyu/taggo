@@ -17,7 +17,7 @@ type Result struct {
 	// Total は絞り込み後の総件数。ページングしても全体件数が分かるようにする。
 	Total int `json:"total"`
 	// Head は Entries の先頭のうち、並び順とは別枠で先に並べた件数。
-	// 検索語が無いときはピン留めしたノート、あるときは検索語と同じ名前のタグのページ。
+	// 検索語が無いときはピン留めしたノート、あるときは検索語と同じ名前のタグを表すノート。
 	// 画面ではこの件数ぶんを 1 つのかたまりとして、残りと行を分けて並べる。
 	Head int `json:"head"`
 	// Pins はピン留めしているノートのうち、読み込み済みのもののパス。ピン留めした順に並ぶ。
@@ -38,7 +38,7 @@ type SearchOptions struct {
 // Search は検索バーの入力でエントリを絞り込み、指定順に並べて返す。
 //
 // 検索語が無いときは、ピン留めしたノートをピン留めした順に先頭へ出す。
-// 検索語があるときは、入力全体と同じ名前のタグのページを先頭へ出し、
+// 検索語があるときは、入力全体と同じ名前のタグを表すノートを先頭へ出し、
 // 残りは全文検索の結果を並び順どおりに並べる。
 func (s *Store) Search(opts SearchOptions) (Result, error) {
 	q := search.Parse(opts.Query)
@@ -59,7 +59,7 @@ func (s *Store) Search(opts SearchOptions) (Result, error) {
 	defer s.mu.RUnlock()
 
 	matched := make([]*model.Entry, 0, 64)
-	var pinned, tagPages []*model.Entry
+	var pinned, tagNotes []*model.Entry
 	visit := func(_, raw string) bool {
 		e := decodeEntry(raw)
 		if e == nil {
@@ -72,8 +72,8 @@ func (s *Store) Search(opts SearchOptions) (Result, error) {
 		switch {
 		case q.IsEmpty() && isPinned:
 			// 先頭の別枠へ回す
-		case !q.IsEmpty() && q.TagKey != "" && tagPageKey(e) == q.TagKey:
-			tagPages = append(tagPages, e)
+		case !q.IsEmpty() && q.TagKey != "" && tagNoteKey(e) == q.TagKey:
+			tagNotes = append(tagNotes, e)
 		case matches(e, s.searchTexts[e.Path], q):
 			matched = append(matched, e)
 		}
@@ -101,7 +101,7 @@ func (s *Store) Search(opts SearchOptions) (Result, error) {
 		pins[i] = e.Path
 	}
 
-	head := tagPages
+	head := tagNotes
 	if q.IsEmpty() {
 		head = pinned
 	} else {

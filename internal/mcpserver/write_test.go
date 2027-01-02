@@ -62,7 +62,7 @@ func TestCreateNote(t *testing.T) {
 		t.Fatalf("結果が違う: %+v", got)
 	}
 	if !slices.Equal(got.TagsAdded, []string{"golang", "メモ", "並行処理"}) ||
-		!slices.Equal(got.MissingTagPages, []string{"メモ", "並行処理"}) ||
+		!slices.Equal(got.MissingTagNotes, []string{"メモ", "並行処理"}) ||
 		!slices.Equal(got.MissingLinks, []string{"todo.md"}) {
 		t.Fatalf("タグとリンクの知らせが違う: %+v", got)
 	}
@@ -203,7 +203,7 @@ func TestAddTagsAlreadyPresent(t *testing.T) {
 	}
 
 	if msg := callError(t, cs, "add_tags", map[string]any{"note": "未整理", "tags": []string{"a"}}); !strings.Contains(msg, "create_note") {
-		t.Fatalf("まだ無いページの扱いが違う: %s", msg)
+		t.Fatalf("まだ無いノートの扱いが違う: %s", msg)
 	}
 }
 
@@ -227,7 +227,7 @@ func TestAppendToNote(t *testing.T) {
 	if got := readNoteFile(t, root, "crlf.md"); got != bom("# T\r\n本文\r\n\r\n追記 [[タグ]]\r\n2 行目\r\n") {
 		t.Errorf("BOM と CRLF のノートが違う: %q", got)
 	}
-	if !slices.Equal(res.TagsAdded, []string{"タグ"}) || !slices.Equal(res.MissingTagPages, []string{"タグ"}) {
+	if !slices.Equal(res.TagsAdded, []string{"タグ"}) || !slices.Equal(res.MissingTagNotes, []string{"タグ"}) {
 		t.Errorf("付いたタグが知らされていない: %+v", res)
 	}
 	// 書き足したタグで、すぐに引ける。
@@ -337,7 +337,7 @@ func TestPromptsByMode(t *testing.T) {
 	}
 
 	writable := connectWith(t, lib, true)
-	if got := promptNames(writable); !slices.Equal(got, []string{"connect_note", "review_recent", "summarize_tag", "write_missing_pages", "write_note"}) {
+	if got := promptNames(writable); !slices.Equal(got, []string{"connect_note", "review_recent", "summarize_tag", "write_missing_notes", "write_note"}) {
 		t.Fatalf("書き込めるときのプロンプトが違う: %v", got)
 	}
 	if text := promptText(writable, "summarize_tag", map[string]string{"tag": "golang"}); !strings.Contains(text, "create_note") {
@@ -346,7 +346,7 @@ func TestPromptsByMode(t *testing.T) {
 	if text := promptText(writable, "write_note", map[string]string{"topic": "goroutine", "material": "メモの材料"}); !strings.Contains(text, "「goroutine」") || !strings.Contains(text, "メモの材料") {
 		t.Fatalf("話題と材料が入っていない: %s", text)
 	}
-	if text := promptText(writable, "write_missing_pages", map[string]string{"limit": "3"}); !strings.Contains(text, "3 個まで") {
+	if text := promptText(writable, "write_missing_notes", map[string]string{"limit": "3"}); !strings.Contains(text, "3 個まで") {
 		t.Fatalf("数が入っていない: %s", text)
 	}
 	if text := promptText(writable, "connect_note", map[string]string{"note": "golang.md"}); !strings.Contains(text, "「golang.md」") {

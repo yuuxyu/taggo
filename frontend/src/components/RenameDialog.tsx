@@ -1,7 +1,7 @@
 /**
- * ページの名前を変えるダイアログ。
+ * ノートの名前を変えるダイアログ。
  *
- * 名前を変えると、そのページを指す [[タグ]] と Markdown のリンクを、フォルダ直下の
+ * 名前を変えると、そのノートを指す [[タグ]] と Markdown のリンクを、フォルダ直下の
  * すべてのノートで書き換える。ノートを書き換えるのは taggo ではこの操作だけなので、
  * いきなり書き換えずに 2 段階で進める。
  *  1. 新しい名前を入れる
@@ -10,7 +10,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import { PencilIcon } from "@heroicons/react/20/solid";
-import { planRename, renamePage, type Entry, type RenamePlan, type RenameResult } from "../api/taggo";
+import { planRename, renameNote, type Entry, type RenamePlan, type RenameResult } from "../api/taggo";
 import { Button } from "./Button";
 
 interface Props {
@@ -78,7 +78,7 @@ export function RenameDialog({ entry, onClose, onRenamed }: Props) {
     setBusy(true);
     setError("");
     try {
-      onRenamed(await renamePage(entry.path, name));
+      onRenamed(await renameNote(entry.path, name));
     } catch (err) {
       setError(String(err));
       setBusy(false);
@@ -109,7 +109,7 @@ export function RenameDialog({ entry, onClose, onRenamed }: Props) {
         ) : (
           <label className="flex flex-col gap-1.5 text-sm">
             <span className="text-ink-muted">
-              新しい名前（拡張子なし）。このページを指す [[タグ]] とリンクも書き換えます。
+              新しい名前（拡張子なし）。このノートを指す [[タグ]] とリンクも書き換えます。
             </span>
             <input
               ref={inputRef}
@@ -160,7 +160,7 @@ function PlanSummary({ plan }: { plan: RenamePlan }) {
         title={
           plan.notes.length > 0
             ? `${plan.notes.length.toLocaleString()} 件のノートの [[タグ]] とリンクを書き換えます。`
-            : "このページを指しているノートはありません。"
+            : "このノートを指しているノートはありません。"
         }
         names={plan.notes}
       />

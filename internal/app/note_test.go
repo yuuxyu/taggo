@@ -6,12 +6,12 @@ import (
 	"testing"
 )
 
-// まだ無いページのファイルを、ファイル名を見出しにして作ること。既にあれば書き換えないこと。
-func TestPreparePageCreatesMissingNote(t *testing.T) {
+// まだ無いノートのファイルを、ファイル名を見出しにして作ること。既にあれば書き換えないこと。
+func TestPrepareNoteCreatesFile(t *testing.T) {
 	a, root := newTestApp(t, map[string]string{"a.md": "# A\n"})
 	want := filepath.Join(root, "まだ無いノート.md")
 
-	path, created, err := a.preparePage(want)
+	path, created, err := a.prepareNote(want)
 	if err != nil {
 		t.Fatalf("作成に失敗: %v", err)
 	}
@@ -30,7 +30,7 @@ func TestPreparePageCreatesMissingNote(t *testing.T) {
 	if err := os.WriteFile(want, []byte("書きかけ\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	path, created, err = a.preparePage(want)
+	path, created, err = a.prepareNote(want)
 	if err != nil || created || path != want {
 		t.Fatalf("既存ファイル: created=%v path=%q err=%v", created, path, err)
 	}
@@ -40,7 +40,7 @@ func TestPreparePageCreatesMissingNote(t *testing.T) {
 }
 
 // フォルダの直下の Markdown 以外には、ファイルを作らないこと。
-func TestPreparePageRejects(t *testing.T) {
+func TestPrepareNoteRejects(t *testing.T) {
 	a, root := newTestApp(t, map[string]string{"a.md": "# A\n"})
 
 	cases := map[string]string{
@@ -49,7 +49,7 @@ func TestPreparePageRejects(t *testing.T) {
 		"Markdown 以外": filepath.Join(root, "script.bat"),
 	}
 	for name, path := range cases {
-		if _, _, err := a.preparePage(path); err == nil {
+		if _, _, err := a.prepareNote(path); err == nil {
 			t.Errorf("%s: エラーにならない", name)
 		}
 		if _, err := os.Stat(path); err == nil {

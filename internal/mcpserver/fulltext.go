@@ -37,7 +37,7 @@ type fullTextHit struct {
 	entry   *model.Entry
 	score   int
 	matches []lineMatch
-	// head は、検索語と同じ名前のタグのページであること。結果の先頭に出す。
+	// head は、検索語と同じ名前のタグを表すノートであること。結果の先頭に出す。
 	head bool
 }
 
@@ -103,7 +103,7 @@ send:
 // 点数は画面の関連度順と同じで、タイトルの先頭一致 4、タイトル 3、タグ 2、本文 1 のうち、
 // 語ごとの最も高いものを使う。
 func matchNote(e *model.Entry, q search.Query) *fullTextHit {
-	head := q.TagKey != "" && model.TagKey(model.PageTag(e.Path)) == q.TagKey
+	head := q.TagKey != "" && model.TagKey(model.NoteTag(e.Path)) == q.TagKey
 	title := strings.ToLower(e.Title)
 	name := strings.ToLower(e.Name)
 

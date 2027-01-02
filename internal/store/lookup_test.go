@@ -53,7 +53,7 @@ func TestTaggedWith(t *testing.T) {
 		rootEntry("a.md", 0, []string{"Go 言語"}),
 		rootEntry("b.md", 0, []string{"go 言語", "設計"}),
 		rootEntry("c.md", 0, []string{"設計"}),
-		rootEntry("Go 言語.md", 0, nil), // タグのページ自身はタグを付けていない
+		rootEntry("Go 言語.md", 0, nil), // タグを表すノート自身はタグを付けていない
 	)
 
 	if got := names(s.TaggedWith("go  言語")); !slices.Equal(got, []string{"a.md", "b.md"}) {
@@ -65,12 +65,12 @@ func TestTaggedWith(t *testing.T) {
 }
 
 // リンク元は、タグで指しているものとリンクで指しているものを合わせ、どちらで指しているかを返すこと。
-// 並びは関連ページと同じく、重なるタグの多い順、同じなら更新日時の新しい順。
+// 並びは関連ノートと同じく、重なるタグの多い順、同じなら更新日時の新しい順。
 func TestBacklinks(t *testing.T) {
 	s := newTestStore(t)
-	page := rootEntry("Golang.md", 9, []string{"言語"})
+	note := rootEntry("Golang.md", 9, []string{"言語"})
 	seedRoot(t, s,
-		page,
+		note,
 		rootEntry("a.md", 2, []string{"golang"}),
 		rootEntry("b.md", 1, []string{"golang", "言語"}),
 		rootEntry("both.md", 3, []string{"golang"}, "./Golang.md"),
@@ -78,7 +78,7 @@ func TestBacklinks(t *testing.T) {
 		rootEntry("other.md", 0, []string{"言語"}),
 	)
 
-	got := s.Backlinks(page)
+	got := s.Backlinks(note)
 	var order []string
 	for _, b := range got {
 		order = append(order, filepath.Base(b.Entry.Path))
@@ -94,17 +94,17 @@ func TestBacklinks(t *testing.T) {
 		t.Fatalf("どちらで指しているかが違う: %v", via)
 	}
 
-	// まだ無いページも、そのページを指しているノートを引けること。
+	// まだ無いノートも、そのノートを指しているノートを引けること。
 	missing := model.NewMissing(filepath.Join("root", "未整理.md"))
 	if err := s.Put(rootEntry("draft.md", 0, []string{"未整理"})); err != nil {
 		t.Fatal(err)
 	}
 	if got := s.Backlinks(missing); len(got) != 1 || filepath.Base(got[0].Entry.Path) != "draft.md" {
-		t.Fatalf("まだ無いページのリンク元が違う: %+v", got)
+		t.Fatalf("まだ無いノートのリンク元が違う: %+v", got)
 	}
 }
 
-// タグを、件数とページの有無と一緒に返すこと。ページだけあって使われていないタグも含める。
+// タグを、件数と表すノートの有無と一緒に返すこと。ノートだけあって使われていないタグも含める。
 func TestTagStats(t *testing.T) {
 	s := newTestStore(t)
 	seedRoot(t, s,
@@ -118,14 +118,14 @@ func TestTagStats(t *testing.T) {
 	for _, st := range s.TagStats() {
 		got[st.Tag] = st
 	}
-	if st := got["Golang"]; st.Count != 2 || filepath.Base(st.Page) != "golang.md" {
+	if st := got["Golang"]; st.Count != 2 || filepath.Base(st.Note) != "golang.md" {
 		t.Fatalf("golang の集計が違う: %+v（全体 %+v）", st, got)
 	}
-	if st := got["設計"]; st.Count != 1 || st.Page != "" {
+	if st := got["設計"]; st.Count != 1 || st.Note != "" {
 		t.Fatalf("設計 の集計が違う: %+v", st)
 	}
-	if st, ok := got["孤立"]; !ok || st.Count != 0 || filepath.Base(st.Page) != "孤立.md" {
-		t.Fatalf("ページだけのタグが含まれていない: %+v", st)
+	if st, ok := got["孤立"]; !ok || st.Count != 0 || filepath.Base(st.Note) != "孤立.md" {
+		t.Fatalf("ノートだけのタグが含まれていない: %+v", st)
 	}
 	if first := s.TagStats()[0]; first.Tag != "Golang" {
 		t.Fatalf("件数の多い順になっていない: %+v", first)

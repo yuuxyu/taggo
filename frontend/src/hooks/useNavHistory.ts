@@ -21,7 +21,7 @@ import { useCallback, useRef, useState } from "react";
  *
  * 画面の外の本文は描くまで高さが見積もりで、画像も後から広がるので、同じノートでも開き直すと
  * 全体の高さが変わる。先頭からのピクセル数だけでは別の場所に戻ってしまうため、画面の上端に
- * あったもの（本文の行か、関連ページのカード）と、そこからのずれで覚える。
+ * あったもの（本文の行か、関連ノートのカード）と、そこからのずれで覚える。
  */
 export interface ScrollSpot {
   at: ({ area: "body"; pos: number } | { area: "related"; key: string }) & {

@@ -8,12 +8,12 @@ import (
 	"github.com/yuuxyu/taggo/internal/model"
 )
 
-// RelatedPage は関連ページとして並べるカード 1 枚ぶんの情報。
-type RelatedPage struct {
+// RelatedNote は関連ノートとして並べるカード 1 枚ぶんの情報。
+type RelatedNote struct {
 	// Target は本文に書かれている Markdown のリンクの行き先。行き先のノートが
 	// 見つからなかったときに、何が書かれていたのかを示すために使う。
 	Target string `json:"target,omitempty"`
-	// Tag は、このカードがタグのページとしてグループの先頭に置かれたときのタグ。
+	// Tag は、このカードがタグを表すノートとしてグループの先頭に置かれたときのタグ。
 	Tag string `json:"tag,omitempty"`
 	// Path は行き先の実体。まだ無ければ空になる。
 	Path      string `json:"path,omitempty"`
@@ -23,38 +23,38 @@ type RelatedPage struct {
 	Thumbnail string `json:"thumbnail,omitempty"`
 }
 
-// RelatedGroup は関連ページの 1 グループ。
+// RelatedGroup は関連ノートの 1 グループ。
 //
 // 最初のグループは「開いているノートを指しているノート」（このノートが表すタグを持つノートと、
-// Markdown のリンクでこのノートへリンクしているノート）、タグのグループは「そのタグのページと、
+// Markdown のリンクでこのノートへリンクしているノート）、タグのグループは「そのタグを表すノートと、
 // そのタグを持つノート」、Markdown のリンクのグループは「このノートがリンクしているノート」になる。
 type RelatedGroup struct {
 	// Tag はグループのタグ。Markdown のリンクのグループでは空になる。
 	Tag string `json:"tag,omitempty"`
-	// Page はグループの先頭に置くタグのページ。ページがまだ無ければ Path が空の
-	// 「まだ無いノート」になる。開いているノート自身がそのタグのページのとき、
+	// Note はグループの先頭に置く、タグを表すノート。ノートがまだ無ければ Path が空の
+	// 「まだ無いノート」になる。開いているノート自身がそのタグを表すノートのとき、
 	// 前のグループで表示済みのとき、ファイル名にできないタグのときは nil。
-	Page *RelatedPage `json:"page,omitempty"`
-	// Pages はグループに並べるノートのすべて。件数に上限は設けない。タグのグループでは、
+	Note *RelatedNote `json:"note,omitempty"`
+	// Notes はグループに並べるノートのすべて。件数に上限は設けない。タグのグループでは、
 	// 開いているノートと同じタグを多く持つノートほど先に来る。
-	Pages []RelatedPage `json:"pages"`
+	Notes []RelatedNote `json:"notes"`
 }
 
-// Related は 1 つのノートから見た関連ページ。
+// Related は 1 つのノートから見た関連ノート。
 type Related struct {
-	// Groups は関連ページのグループ。開いているノートを指しているノートのグループ（リンク元）、
+	// Groups は関連ノートのグループ。開いているノートを指しているノートのグループ（リンク元）、
 	// 付いているタグごとのグループ（タグの順）、Markdown のリンク先のグループの順に並ぶ。
 	// 前のグループで表示したノートは、後のグループには出さない。空のグループは含めない。
 	Groups []RelatedGroup `json:"groups"`
 	// MissingLinks は本文の Markdown のリンクのうち、行き先がまだ無いもの（書かれたまま）。
 	// 本文ではこれらのリンクの色を変える。
 	MissingLinks []string `json:"missingLinks"`
-	// MissingTags はノートのタグのうち、ページがまだ無いもの。
+	// MissingTags はノートのタグのうち、表すノートがまだ無いもの。
 	// 本文ではこれらの [[タグ]] の色を変える。
 	MissingTags []string `json:"missingTags"`
 }
 
-// EmptyRelated は関連ページが 1 件も無い状態。
+// EmptyRelated は関連ノートが 1 件も無い状態。
 // フロントエンドでは配列として扱うので、nil ではなく空スライスで返す。
 func EmptyRelated() Related {
 	return Related{
@@ -67,12 +67,12 @@ func EmptyRelated() Related {
 // tagGroupSource は、タグのグループを組み立てるために索引から写し取った情報。
 type tagGroupSource struct {
 	tag     string
-	page    string   // タグのページのパス。まだ無ければ空
-	named   bool     // ページのファイル名にできるタグか
+	note    string   // タグを表すノートのパス。まだ無ければ空
+	named   bool     // ノートのファイル名にできるタグか
 	members []string // そのタグを持つノートのパス
 }
 
-// Related は、そのノートの関連ページをグループに分けて返す。
+// Related は、そのノートの関連ノートをグループに分けて返す。
 //
 // タグは Front Matter の tags: と本文の [[タグ]] を区別しない。
 // Markdown のリンクは書かれたパスなので、行き先はリンク元のノートの位置を基準に 1 つへ定まる。
@@ -84,7 +84,7 @@ func (s *Store) Related(entry *model.Entry) Related {
 
 	// 索引から要るものを写し取ってから、ロックを放してエントリを読む。
 	s.mu.RLock()
-	ownKey := tagPageKey(entry)
+	ownKey := tagNoteKey(entry)
 	// このノートを指しているノート。このノートが表すタグを持つものと、Markdown のリンクで
 	// このノートへリンクしているものは、どちらもリンク元として同じグループに入れる。
 	own := tagGroupSource{
@@ -92,14 +92,14 @@ func (s *Store) Related(entry *model.Entry) Related {
 		members: sortedPaths(unionPaths(s.tagged[ownKey], s.backlinks[noteKey(entry.Path)])),
 	}
 	if own.tag == "" {
-		own.tag = model.PageTag(entry.Path)
+		own.tag = model.NoteTag(entry.Path)
 	}
 	sources := make([]tagGroupSource, 0, len(entry.Tags))
 	for _, tag := range entry.Tags {
 		_, named := model.TagFileName(tag)
 		sources = append(sources, tagGroupSource{
 			tag:     tag,
-			page:    pickTagPage(s.tagPages[model.TagKey(tag)], tag),
+			note:    pickTagNote(s.tagNotes[model.TagKey(tag)], tag),
 			named:   named,
 			members: sortedPaths(s.tagged[strings.ToLower(tag)]),
 		})
@@ -118,32 +118,32 @@ func (s *Store) Related(entry *model.Entry) Related {
 	}
 
 	// このノートを指しているノート（リンク元）を最初のグループにする。見出しはこのノートが
-	// 表すタグで、先頭に置くタグのページは開いているノート自身なので、先頭のカードは置かない。
-	if pages := s.rankByTags(own.members, mine, shown); len(pages) > 0 {
-		related.Groups = append(related.Groups, RelatedGroup{Tag: own.tag, Pages: pages})
+	// 表すタグで、そのタグを表すノートは開いているノート自身なので、先頭のカードは置かない。
+	if notes := s.rankByTags(own.members, mine, shown); len(notes) > 0 {
+		related.Groups = append(related.Groups, RelatedGroup{Tag: own.tag, Notes: notes})
 	}
 
 	for _, src := range sources {
 		group := RelatedGroup{Tag: src.tag}
-		switch _, done := shown[src.page]; {
-		case src.page == "" && src.named:
-			group.Page = &RelatedPage{Tag: src.tag, Title: src.tag}
+		switch _, done := shown[src.note]; {
+		case src.note == "" && src.named:
+			group.Note = &RelatedNote{Tag: src.tag, Title: src.tag}
 			related.MissingTags = append(related.MissingTags, src.tag)
-		case src.page != "" && !done:
-			if e, ok := s.Get(src.page); ok {
-				page := relatedPage(e)
-				page.Tag = src.tag
-				group.Page = &page
-				shown[src.page] = struct{}{}
+		case src.note != "" && !done:
+			if e, ok := s.Get(src.note); ok {
+				note := relatedNote(e)
+				note.Tag = src.tag
+				group.Note = &note
+				shown[src.note] = struct{}{}
 			}
 		}
-		group.Pages = s.rankByTags(src.members, mine, shown)
-		if group.Page != nil || len(group.Pages) > 0 {
+		group.Notes = s.rankByTags(src.members, mine, shown)
+		if group.Note != nil || len(group.Notes) > 0 {
 			related.Groups = append(related.Groups, group)
 		}
 	}
 
-	if group := s.linkGroup(entry, destinations, shown, &related); len(group.Pages) > 0 {
+	if group := s.linkGroup(entry, destinations, shown, &related); len(group.Notes) > 0 {
 		related.Groups = append(related.Groups, group)
 	}
 	return related
@@ -151,7 +151,7 @@ func (s *Store) Related(entry *model.Entry) Related {
 
 // rankByTags は paths のノートを、tags と重なるタグの多い順（同じなら更新日時の新しい順）に
 // 並べ、shown に無いものを返す。返したノートは shown に加える。
-func (s *Store) rankByTags(paths []string, tags, shown map[string]struct{}) []RelatedPage {
+func (s *Store) rankByTags(paths []string, tags, shown map[string]struct{}) []RelatedNote {
 	type candidate struct {
 		entry  *model.Entry
 		shared int
@@ -184,19 +184,19 @@ func (s *Store) rankByTags(paths []string, tags, shown map[string]struct{}) []Re
 		return a.entry.Path < b.entry.Path
 	})
 
-	pages := make([]RelatedPage, len(found))
+	notes := make([]RelatedNote, len(found))
 	for i, c := range found {
-		pages[i] = relatedPage(c.entry)
+		notes[i] = relatedNote(c.entry)
 		shown[c.entry.Path] = struct{}{}
 	}
-	return pages
+	return notes
 }
 
 // linkGroup は、このノートが Markdown のリンクでリンクしているノートのグループを組み立てる。
 // 本文でリンクしている順に行き先を並べる。リンク元は最初のグループに入れるので、ここには入れない。
 // 行き先がまだ無いリンクは「まだ無いノート」として残し、related.MissingLinks にも入れる。
 func (s *Store) linkGroup(entry *model.Entry, destinations []string, shown map[string]struct{}, related *Related) RelatedGroup {
-	group := RelatedGroup{Pages: []RelatedPage{}}
+	group := RelatedGroup{Notes: []RelatedNote{}}
 	missing := map[string]struct{}{}
 	for i, link := range entry.Links {
 		path := destinations[i]
@@ -207,16 +207,16 @@ func (s *Store) linkGroup(entry *model.Entry, destinations []string, shown map[s
 			}
 			missing[key] = struct{}{}
 			related.MissingLinks = append(related.MissingLinks, link)
-			group.Pages = append(group.Pages, RelatedPage{Target: link, Title: linkLabel(link)})
+			group.Notes = append(group.Notes, RelatedNote{Target: link, Title: linkLabel(link)})
 			continue
 		}
 		if _, done := shown[path]; done {
 			continue
 		}
 		if e, ok := s.Get(path); ok {
-			page := relatedPage(e)
-			page.Target = link
-			group.Pages = append(group.Pages, page)
+			note := relatedNote(e)
+			note.Target = link
+			group.Notes = append(group.Notes, note)
 			shown[path] = struct{}{}
 		}
 	}
@@ -227,7 +227,7 @@ func (s *Store) linkGroup(entry *model.Entry, destinations []string, shown map[s
 //
 // リンク元のあるフォルダを基準に絶対パスへ直す。"/" 始まりは開いている
 // フォルダが基準。キーでは Markdown の拡張子を落として .md と .markdown の
-// 違いを吸収し、小文字へ揃える（ページはタグと同じく大文字小文字を区別しない）。
+// 違いを吸収し、小文字へ揃える（ノートはタグと同じく大文字小文字を区別しない）。
 func linkTarget(link, fromPath, root string) string {
 	return noteKey(linkPath(link, fromPath, root))
 }
@@ -320,13 +320,13 @@ func pickPath(candidates map[string]struct{}, path string) string {
 	return pickOne(candidates)
 }
 
-// pickTagPage は、タグ tag のページの候補から 1 つ選ぶ。ファイル名が tag と同じ表記のものを優先する。
+// pickTagNote は、タグ tag を表すノートの候補から 1 つ選ぶ。ファイル名が tag と同じ表記のものを優先する。
 // 呼び出し元が s.mu を握っていること。
-func pickTagPage(candidates map[string]struct{}, tag string) string {
+func pickTagNote(candidates map[string]struct{}, tag string) string {
 	name := model.NormalizeTag(tag)
 	best := ""
 	for path := range candidates {
-		if model.PageTag(path) == name && (best == "" || path < best) {
+		if model.NoteTag(path) == name && (best == "" || path < best) {
 			best = path
 		}
 	}
@@ -336,8 +336,8 @@ func pickTagPage(candidates map[string]struct{}, tag string) string {
 	return best
 }
 
-func relatedPage(e *model.Entry) RelatedPage {
-	return RelatedPage{
+func relatedNote(e *model.Entry) RelatedNote {
+	return RelatedNote{
 		Path:      e.Path,
 		Title:     e.Title,
 		RelPath:   e.RelPath,

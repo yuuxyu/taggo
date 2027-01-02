@@ -6,12 +6,12 @@ export function CancelLoadMore() {
   return window['go']['app']['App']['CancelLoadMore']();
 }
 
-export function CreatePage(arg1) {
-  return window['go']['app']['App']['CreatePage'](arg1);
+export function CreateNote(arg1) {
+  return window['go']['app']['App']['CreateNote'](arg1);
 }
 
-export function DeletePage(arg1) {
-  return window['go']['app']['App']['DeletePage'](arg1);
+export function DeleteNote(arg1) {
+  return window['go']['app']['App']['DeleteNote'](arg1);
 }
 
 export function Entry(arg1) {
@@ -26,8 +26,8 @@ export function LinkPreview(arg1) {
   return window['go']['app']['App']['LinkPreview'](arg1);
 }
 
-export function LinkedPage(arg1, arg2) {
-  return window['go']['app']['App']['LinkedPage'](arg1, arg2);
+export function LinkedNote(arg1, arg2) {
+  return window['go']['app']['App']['LinkedNote'](arg1, arg2);
 }
 
 export function LoadMore(arg1) {
@@ -50,12 +50,12 @@ export function ReadNote(arg1) {
   return window['go']['app']['App']['ReadNote'](arg1);
 }
 
-export function RelatedPages(arg1) {
-  return window['go']['app']['App']['RelatedPages'](arg1);
+export function RelatedNotes(arg1) {
+  return window['go']['app']['App']['RelatedNotes'](arg1);
 }
 
-export function RenamePage(arg1, arg2) {
-  return window['go']['app']['App']['RenamePage'](arg1, arg2);
+export function RenameNote(arg1, arg2) {
+  return window['go']['app']['App']['RenameNote'](arg1, arg2);
 }
 
 export function SaveImage(arg1, arg2) {
@@ -98,8 +98,8 @@ export function TagNames() {
   return window['go']['app']['App']['TagNames']();
 }
 
-export function TagPage(arg1) {
-  return window['go']['app']['App']['TagPage'](arg1);
+export function TagNote(arg1) {
+  return window['go']['app']['App']['TagNote'](arg1);
 }
 
 export function TakeStartupWarnings() {

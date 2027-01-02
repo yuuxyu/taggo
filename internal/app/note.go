@@ -13,47 +13,47 @@ import (
 	"github.com/yuuxyu/taggo/internal/notefile"
 )
 
-// LinkedPage は、fromPath のノートに書かれた Markdown のリンク link の行き先のページを返す。
+// LinkedNote は、fromPath のノートに書かれた Markdown のリンク link の行き先のノートを返す。
 // link は本文に書かれたパスを、フラグメントを除いてデコードしたもの。
 //
 // 行き先を読み込んでいればそのエントリを、まだ無ければファイルを作らずに
-// 「まだ無いページ」（Missing）を返す。行き先は開いているフォルダの直下の
+// 「まだ無いノート」（Missing）を返す。行き先は開いているフォルダの直下の
 // .md / .markdown に限る。
-func (a *App) LinkedPage(fromPath, link string) (*model.Entry, error) {
+func (a *App) LinkedNote(fromPath, link string) (*model.Entry, error) {
 	from, ok := a.store.Get(fromPath)
 	if !ok {
 		return nil, fmt.Errorf("リンク元のノートが見つかりません: %s", fromPath)
 	}
 	path := a.store.LinkPath(link, from.Path)
-	if err := a.checkPagePath(path); err != nil {
+	if err := a.checkNotePath(path); err != nil {
 		return nil, fmt.Errorf("%w: %s", err, link)
 	}
-	return a.pageAt(path), nil
+	return a.noteAt(path), nil
 }
 
-// TagPage は、タグ tag を表すページ（ファイル名がそのタグのノート）を返す。
+// TagNote は、タグ tag を表すノート（ファイル名がそのタグのノート）を返す。
 // 読み込んでいればそのエントリを、まだ無ければファイルを作らずに
-// 「まだ無いページ」（Missing）を返す。ファイル名にできないタグはページにできない。
-func (a *App) TagPage(tag string) (*model.Entry, error) {
+// 「まだ無いノート」（Missing）を返す。ファイル名にできないタグはノートにできない。
+func (a *App) TagNote(tag string) (*model.Entry, error) {
 	root := a.store.Root()
 	if root == "" {
 		return nil, errors.New("フォルダが開かれていません")
 	}
-	if path := a.store.TagPagePath(tag); path != "" {
+	if path := a.store.TagNotePath(tag); path != "" {
 		if e, ok := a.store.Get(path); ok {
 			return e, nil
 		}
 	}
 	name, ok := model.TagFileName(tag)
 	if !ok {
-		return nil, fmt.Errorf("「%s」はファイル名に使えない文字を含むため、ページにできません", tag)
+		return nil, fmt.Errorf("「%s」はファイル名に使えない文字を含むため、ノートにできません", tag)
 	}
-	return a.pageAt(filepath.Join(root, name)), nil
+	return a.noteAt(filepath.Join(root, name)), nil
 }
 
-// pageAt は path のページを返す。読み込んでいればそのエントリを、無ければ「まだ無いページ」を返す。
+// noteAt は path のノートを返す。読み込んでいればそのエントリを、無ければ「まだ無いノート」を返す。
 // パスの大文字小文字と、.md と .markdown の違いは区別しない。
-func (a *App) pageAt(path string) *model.Entry {
+func (a *App) noteAt(path string) *model.Entry {
 	if found := a.store.FindNote(path); found != "" {
 		if e, ok := a.store.Get(found); ok {
 			return e
@@ -62,34 +62,34 @@ func (a *App) pageAt(path string) *model.Entry {
 	return model.NewMissing(path)
 }
 
-// checkPagePath は、path を開いているフォルダのページのパスとして扱ってよいかを確かめる。
+// checkNotePath は、path を開いているフォルダのノートのパスとして扱ってよいかを確かめる。
 // フロントエンドから任意の場所のファイルを作らせないよう、フォルダの直下の .md / .markdown に
-// 限る（notefile.CheckPagePath）。
-func (a *App) checkPagePath(path string) error {
-	return notefile.CheckPagePath(a.store.Root(), path)
+// 限る（notefile.CheckNotePath）。
+func (a *App) checkNotePath(path string) error {
+	return notefile.CheckNotePath(a.store.Root(), path)
 }
 
-// CreatedPage は CreatePage の結果。
-type CreatedPage struct {
-	// Entry は作ったページ（既にあったなら、そのページ）のエントリ。
+// CreatedNote は CreateNote の結果。
+type CreatedNote struct {
+	// Entry は作ったノート（既にあったなら、そのノート）のエントリ。
 	Entry *model.Entry `json:"entry"`
 	// Created は新しく作ったかどうか。既にあったファイルなら false。
 	Created bool `json:"created"`
 }
 
-// CreatePage は、まだ無いページ path の Markdown ファイルを、ファイル名を見出しにして作る。
-// path は LinkedPage や TagPage が返した「まだ無いページ」のパス。
+// CreateNote は、まだ無いノート path の Markdown ファイルを、ファイル名を見出しにして作る。
+// path は LinkedNote や TagNote が返した「まだ無いノート」のパス。
 //
-// 作ったページは、画面がすぐに編集画面で開けるよう、ウォッチャーを待たずに一覧へ載せる。
+// 作ったノートは、画面がすぐに編集画面で開けるよう、ウォッチャーを待たずに一覧へ載せる。
 // 同じ名前のファイルが既にあれば上書きせず、そのファイルを返す（読み込みの上限で
 // 一覧に載っていなかったファイルなら、ここで一覧に載せる）。
-func (a *App) CreatePage(path string) (*CreatedPage, error) {
-	path, created, err := a.preparePage(path)
+func (a *App) CreateNote(path string) (*CreatedNote, error) {
+	path, created, err := a.prepareNote(path)
 	if err != nil {
 		return nil, err
 	}
 	if e, ok := a.store.Get(path); ok {
-		return &CreatedPage{Entry: e, Created: created}, nil
+		return &CreatedNote{Entry: e, Created: created}, nil
 	}
 	info, err := os.Stat(path)
 	if err != nil {
@@ -104,15 +104,15 @@ func (a *App) CreatePage(path string) (*CreatedPage, error) {
 		return nil, err
 	}
 	a.emit(EventEntryChanged, map[string]any{"path": path, "entry": entry})
-	return &CreatedPage{Entry: entry, Created: created}, nil
+	return &CreatedNote{Entry: entry, Created: created}, nil
 }
 
-// preparePage は、まだ無いページ path の Markdown ファイルを、編集できる状態にする。
+// prepareNote は、まだ無いノート path の Markdown ファイルを、編集できる状態にする。
 // 無ければ見出しだけのファイルとして作り、created を true にする。
 //
 // 既にあるファイルは上書きせず、そのまま返す。
-func (a *App) preparePage(path string) (string, bool, error) {
-	if err := a.checkPagePath(path); err != nil {
+func (a *App) prepareNote(path string) (string, bool, error) {
+	if err := a.checkNotePath(path); err != nil {
 		return "", false, err
 	}
 	// 読み込みの上限で一覧に載っていないだけで、ファイル自体はあることもある。
@@ -125,9 +125,9 @@ func (a *App) preparePage(path string) (string, bool, error) {
 	case !errors.Is(err, fs.ErrNotExist):
 		return "", false, err
 	}
-	// 大文字小文字か拡張子だけが違うファイルがあれば、それが同じページなので新しく作らない。
+	// 大文字小文字か拡張子だけが違うファイルがあれば、それが同じノートなので新しく作らない。
 	title := strings.TrimSuffix(filepath.Base(path), filepath.Ext(path))
-	same, err := notefile.SamePage(filepath.Dir(path), title)
+	same, err := notefile.SameNoteFiles(filepath.Dir(path), title)
 	if err != nil {
 		return "", false, err
 	}

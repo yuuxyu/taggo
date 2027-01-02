@@ -3,7 +3,7 @@
  *
  * 本文は編集画面（NoteEditor）がそのまま見せるが、表のようにテキストのままでは
  * 読みにくいものは、カーソルが外れている間だけここで描き直して見せる。
- * GFM に準拠してレンダリングし、`[[タグ]]` はそのタグのページへのリンクにする。
+ * GFM に準拠してレンダリングし、`[[タグ]]` はそのタグを表すノートへのリンクにする。
  *
  * 装飾は Tailwind の typography プラグイン（prose）に任せ、配色だけをアプリのトークンへ差し替える。
  */
@@ -38,7 +38,7 @@ export interface MarkdownBlockProps {
   missingLinks: ReadonlySet<string>;
   /** `[[タグ]]` をたどるときに呼ぶ。tag は正規化したタグ。 */
   onFollowTag: (tag: string) => void;
-  /** ページがまだ無いタグ（小文字にしたもの）。`[[タグ]]` の色を変えて示す。 */
+  /** 表すノートがまだ無いタグ（小文字にしたもの）。`[[タグ]]` の色を変えて示す。 */
   missingTags: ReadonlySet<string>;
   /** 画像をクリックしたときに、その画像のパスと代替テキストを渡して呼ぶ。 */
   onOpenImage: (path: string, alt?: string) => void;
@@ -132,7 +132,7 @@ export function MarkdownBlock({
         remarkPlugins={[remarkGfm, remarkBracketTags]}
         components={{
           a({ node, href, children, ...rest }) {
-            // [[タグ]] は、そのタグのページを開く。ページがまだ無ければ色を変える。
+            // [[タグ]] は、そのタグを表すノートを開く。ノートがまだ無ければ色を変える。
             const tag = node?.properties?.dataTag;
             if (typeof tag === "string") {
               const missing = missingTags.has(tag.toLowerCase());
@@ -140,7 +140,7 @@ export function MarkdownBlock({
                 <a
                   href="#"
                   className={missing ? MISSING_LINK : INTERNAL_LINK}
-                  title={missing ? `「${tag}」のページはまだありません` : `「${tag}」のページを開く`}
+                  title={missing ? `「${tag}」のノートはまだありません` : `「${tag}」のノートを開く`}
                   onClick={(e) => {
                     e.preventDefault();
                     e.stopPropagation();

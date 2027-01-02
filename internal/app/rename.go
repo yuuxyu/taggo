@@ -15,25 +15,25 @@ import (
 	"github.com/yuuxyu/taggo/internal/store"
 )
 
-// RenamePlan は、ページの名前を変える前に確かめてもらう、変更の見込み。
+// RenamePlan は、ノートの名前を変える前に確かめてもらう、変更の見込み。
 type RenamePlan struct {
-	// From と To は、変更前と変更後のページ名（拡張子を除いたファイル名）。
+	// From と To は、変更前と変更後のノート名（拡張子を除いたファイル名）。
 	From string `json:"from"`
 	To   string `json:"to"`
 	// Path は変更後のファイルのパス。
 	Path string `json:"path"`
-	// Notes は参照を書き換えるノートのファイル名。名前を変えるページ自身も、
+	// Notes は参照を書き換えるノートのファイル名。名前を変えるノート自身も、
 	// 見出しなどを書き換えるなら含む。
 	Notes []string `json:"notes"`
 	// Skipped は大きすぎて書き換えないノートのファイル名。
 	Skipped []string `json:"skipped"`
 }
 
-// RenameResult はページの名前を変えた結果。
+// RenameResult はノートの名前を変えた結果。
 type RenameResult struct {
-	// Entry は名前を変えたページ。
+	// Entry は名前を変えたノート。
 	Entry *model.Entry `json:"entry"`
-	// Rewritten は参照を書き換えたノートの数。名前を変えたページ自身も数える。
+	// Rewritten は参照を書き換えたノートの数。名前を変えたノート自身も数える。
 	Rewritten int `json:"rewritten"`
 	// Failed は書き換えられなかったノートと、その理由。
 	Failed []string `json:"failed"`
@@ -51,12 +51,12 @@ type EntryRenamed struct {
 	Entry *model.Entry `json:"entry"`
 }
 
-// renameTarget は名前を変えるページと、変更後の名前。
+// renameTarget は名前を変えるノートと、変更後の名前。
 type renameTarget struct {
 	root    string
 	oldPath string
 	newPath string
-	// from と to は、変更前と変更後のページ名（拡張子を除いたファイル名）。
+	// from と to は、変更前と変更後のノート名（拡張子を除いたファイル名）。
 	from, to string
 }
 
@@ -66,7 +66,7 @@ type renameNote struct {
 	tooLarge bool
 }
 
-// PlanRename は、path のページの名前を name に変えたときに書き換わるノートを調べて返す。
+// PlanRename は、path のノートの名前を name に変えたときに書き換わるノートを調べて返す。
 // ファイルはまだ何も変えない。
 func (a *App) PlanRename(path, name string) (*RenamePlan, error) {
 	t, err := a.resolveRename(path, name)
@@ -103,15 +103,15 @@ func (a *App) PlanRename(path, name string) (*RenamePlan, error) {
 	return plan, nil
 }
 
-// RenamePage は、path のページのファイル名を name に変え、そのページを指している
+// RenameNote は、path のノートのファイル名を name に変え、そのノートを指している
 // [[タグ]] と Markdown のリンク（行き先と、名前と同じ表示文字）を、フォルダ直下の
-// すべてのノートで書き換える。ページ自身の最初の見出しが名前と同じなら、それも書き換える。
+// すべてのノートで書き換える。ノート自身の最初の見出しが名前と同じなら、それも書き換える。
 //
 // 利用者が PlanRename の結果を確かめたうえで呼ぶこと。
 //
 // 先にすべてのノートを読んで書き換え後の中身を作り、読めないノートがあれば何も変えずに断る。
 // 名前を変えてから各ノートを書き換えるので、途中で書き込めなかったノートは結果の Failed で知らせる。
-func (a *App) RenamePage(path, name string) (*RenameResult, error) {
+func (a *App) RenameNote(path, name string) (*RenameResult, error) {
 	a.writeMu.Lock()
 	defer a.writeMu.Unlock()
 
@@ -187,9 +187,9 @@ func (a *App) RenamePage(path, name string) (*RenameResult, error) {
 	return result, nil
 }
 
-// resolveRename は、path のページの名前を name に変えてよいかを確かめ、変更後のパスを決める。
+// resolveRename は、path のノートの名前を name に変えてよいかを確かめ、変更後のパスを決める。
 func (a *App) resolveRename(path, name string) (renameTarget, error) {
-	if err := a.checkPagePath(path); err != nil {
+	if err := a.checkNotePath(path); err != nil {
 		return renameTarget{}, err
 	}
 	a.mu.Lock()
@@ -219,9 +219,9 @@ func (a *App) resolveRename(path, name string) (renameTarget, error) {
 	}
 
 	root := a.store.Root()
-	// 同じ名前のページが既にあれば断る。大文字小文字だけを変えるときは、見つかるのが
-	// 名前を変えるページ自身だけなら構わない。
-	same, err := notefile.SamePage(root, to)
+	// 同じ名前のノートが既にあれば断る。大文字小文字だけを変えるときは、見つかるのが
+	// 名前を変えるノート自身だけなら構わない。
+	same, err := notefile.SameNoteFiles(root, to)
 	if err != nil {
 		return renameTarget{}, err
 	}
@@ -239,7 +239,7 @@ func (a *App) resolveRename(path, name string) (renameTarget, error) {
 	}, nil
 }
 
-// renameRefs は、notePath のノートの中で t のページを指す参照を書き換える設定を返す。
+// renameRefs は、notePath のノートの中で t のノートを指す参照を書き換える設定を返す。
 // Markdown のリンクの行き先は、リンク元のノートの位置を基準に解決する。
 func (a *App) renameRefs(t renameTarget, notePath string) meta.RenameRefs {
 	return meta.RenameRefs{
@@ -284,7 +284,7 @@ func renameNotes(root string) ([]renameNote, error) {
 	return notes, nil
 }
 
-// moveEntry は、名前を変えたページのエントリを DB の中で付け替え、新しいエントリを返す。
+// moveEntry は、名前を変えたノートのエントリを DB の中で付け替え、新しいエントリを返す。
 func (a *App) moveEntry(t renameTarget) (*model.Entry, error) {
 	if err := a.store.Delete(t.oldPath); err != nil {
 		return nil, err
@@ -292,7 +292,7 @@ func (a *App) moveEntry(t renameTarget) (*model.Entry, error) {
 
 	info, err := os.Stat(t.newPath)
 	if err != nil {
-		return nil, fmt.Errorf("名前を変えたページを読めませんでした: %w", err)
+		return nil, fmt.Errorf("名前を変えたノートを読めませんでした: %w", err)
 	}
 	entry, err := meta.Read(t.newPath, info)
 	if err != nil {
@@ -326,7 +326,7 @@ func (a *App) refreshEntry(path string) {
 	a.emit(EventEntryChanged, map[string]any{"path": path, "entry": entry})
 }
 
-// renamePin は、名前を変えたページをピン留めしていれば、設定ファイルのファイル名を付け替える。
+// renamePin は、名前を変えたノートをピン留めしていれば、設定ファイルのファイル名を付け替える。
 // 付け替えられなかったときは、その理由を返す。
 func (a *App) renamePin(t renameTarget) string {
 	if !a.store.IsPinned(t.oldPath) {

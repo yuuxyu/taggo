@@ -163,7 +163,7 @@ func TestReadNoteKeepsFrontMatter(t *testing.T) {
 	}
 }
 
-func TestRelatedPages(t *testing.T) {
+func TestRelatedNotes(t *testing.T) {
 	a, root := newTestApp(t, map[string]string{
 		"目次.md":   "# 目次\n\n[メモ](./memo.md) からどうぞ。\n",
 		"memo.md": "# メモ\n\n[目次](目次.md) を参照。\n",
@@ -171,8 +171,8 @@ func TestRelatedPages(t *testing.T) {
 
 	// リンク先とリンク元が同じノートなので、最初のリンク元のグループにカードが 1 枚だけ出て、
 	// リンク先のグループには重ねて出さない。
-	got := a.RelatedPages(filepath.Join(root, "目次.md")).Groups
-	if len(got) != 1 || got[0].Tag != "目次" || len(got[0].Pages) != 1 || got[0].Pages[0].Title != "メモ" {
+	got := a.RelatedNotes(filepath.Join(root, "目次.md")).Groups
+	if len(got) != 1 || got[0].Tag != "目次" || len(got[0].Notes) != 1 || got[0].Notes[0].Title != "メモ" {
 		t.Fatalf("リンクでつながるノートが取れていない: %+v", got)
 	}
 }
@@ -305,7 +305,7 @@ func TestSubfoldersAreIgnored(t *testing.T) {
 	}
 }
 
-// 本文の [[タグ]] がタグとして検索・関連ページに出ること。
+// 本文の [[タグ]] がタグとして検索・関連ノートに出ること。
 // Front Matter の tags: はタグにならないこと。
 func TestBodyTags(t *testing.T) {
 	a, root := newTestApp(t, map[string]string{
@@ -314,7 +314,7 @@ func TestBodyTags(t *testing.T) {
 		"front.md":  "---\ntags: [golang]\n---\n\n# Front Matter で付けた\n",
 	})
 
-	// 検索語がタグの名前と一致するので、そのタグのページが先頭に来る。
+	// 検索語がタグの名前と一致するので、そのタグを表すノートが先頭に来る。
 	r, err := a.Search(store.SearchOptions{Query: "golang", Sort: store.SortNameAsc})
 	if err != nil {
 		t.Fatal(err)
@@ -324,67 +324,67 @@ func TestBodyTags(t *testing.T) {
 		t.Fatalf("検索結果が違う: head=%d %v", r.Head, names(r))
 	}
 
-	// タグのページから見ると、本文で [[golang]] と書いたノートだけがリンク元になる。
-	groups := a.RelatedPages(filepath.Join(root, "golang.md")).Groups
-	if len(groups) != 1 || groups[0].Tag != "golang" || len(groups[0].Pages) != 1 ||
-		groups[0].Pages[0].Path != filepath.Join(root, "body.md") {
+	// タグを表すノートから見ると、本文で [[golang]] と書いたノートだけがリンク元になる。
+	groups := a.RelatedNotes(filepath.Join(root, "golang.md")).Groups
+	if len(groups) != 1 || groups[0].Tag != "golang" || len(groups[0].Notes) != 1 ||
+		groups[0].Notes[0].Path != filepath.Join(root, "body.md") {
 		t.Fatalf("リンク元が違う: %+v", groups)
 	}
 }
 
-// まだ無いページは、ファイルを作らずに開けること。そのページを指しているノートは関連ページに出ること。
-func TestMissingPages(t *testing.T) {
+// まだ無いノートは、ファイルを作らずに開けること。そのノートを指しているノートは関連ノートに出ること。
+func TestMissingNotes(t *testing.T) {
 	a, root := newTestApp(t, map[string]string{
 		"a.md": "# A\n\n[[まだ無い]] と [リンク](./書きかけ.md)\n",
 		"b.md": "# B\n\n[[まだ無い]]\n",
 	})
 	from := filepath.Join(root, "a.md")
 
-	page, err := a.TagPage(" まだ無い ")
+	note, err := a.TagNote(" まだ無い ")
 	if err != nil {
-		t.Fatalf("タグのページを開けない: %v", err)
+		t.Fatalf("タグを表すノートを開けない: %v", err)
 	}
 	want := filepath.Join(root, "まだ無い.md")
-	if !page.Missing || page.Path != want || page.Title != "まだ無い" {
-		t.Fatalf("まだ無いタグのページが違う: %+v", page)
+	if !note.Missing || note.Path != want || note.Title != "まだ無い" {
+		t.Fatalf("タグを表すまだ無いノートが違う: %+v", note)
 	}
 	if _, err := os.Stat(want); err == nil {
 		t.Fatal("開いただけでファイルを作った")
 	}
-	groups := a.RelatedPages(want).Groups
-	if len(groups) != 1 || groups[0].Tag != "まだ無い" || len(groups[0].Pages) != 2 {
-		t.Fatalf("まだ無いページのリンク元が違う: %+v", groups)
+	groups := a.RelatedNotes(want).Groups
+	if len(groups) != 1 || groups[0].Tag != "まだ無い" || len(groups[0].Notes) != 2 {
+		t.Fatalf("まだ無いノートのリンク元が違う: %+v", groups)
 	}
 
-	linked, err := a.LinkedPage(from, "./書きかけ.md")
+	linked, err := a.LinkedNote(from, "./書きかけ.md")
 	if err != nil || !linked.Missing || linked.Path != filepath.Join(root, "書きかけ.md") {
 		t.Fatalf("まだ無いリンク先が違う: %+v %v", linked, err)
 	}
-	if groups := a.RelatedPages(linked.Path).Groups; len(groups) != 1 || groups[0].Pages[0].Path != from {
-		t.Fatalf("リンク先のページのリンク元が違う: %+v", groups)
+	if groups := a.RelatedNotes(linked.Path).Groups; len(groups) != 1 || groups[0].Notes[0].Path != from {
+		t.Fatalf("リンク先のノートのリンク元が違う: %+v", groups)
 	}
 
-	// 読み込み済みのページは、そのエントリが返る。大文字小文字と拡張子の違いは区別しない。
-	if got, err := a.LinkedPage(from, "./B.markdown"); err != nil || got.Missing || got.Name != "b.md" {
-		t.Fatalf("既にあるページが返らない: %+v %v", got, err)
+	// 読み込み済みのノートは、そのエントリが返る。大文字小文字と拡張子の違いは区別しない。
+	if got, err := a.LinkedNote(from, "./B.markdown"); err != nil || got.Missing || got.Name != "b.md" {
+		t.Fatalf("既にあるノートが返らない: %+v %v", got, err)
 	}
-	if got, err := a.TagPage("A"); err != nil || got.Missing || got.Name != "a.md" {
-		t.Fatalf("既にあるタグのページが返らない: %+v %v", got, err)
+	if got, err := a.TagNote("A"); err != nil || got.Missing || got.Name != "a.md" {
+		t.Fatalf("既にあるタグを表すノートが返らない: %+v %v", got, err)
 	}
 
 	for name, open := range map[string]func() error{
-		"フォルダの外":      func() error { _, err := a.LinkedPage(from, "../outside.md"); return err },
-		"サブフォルダ":      func() error { _, err := a.LinkedPage(from, "./sub/x.md"); return err },
-		"Markdown 以外": func() error { _, err := a.LinkedPage(from, "./script.bat"); return err },
-		"未登録のリンク元":    func() error { _, err := a.LinkedPage(filepath.Join(root, "none.md"), "./x.md"); return err },
-		"ファイル名にできない":  func() error { _, err := a.TagPage("a/b"); return err },
+		"フォルダの外":      func() error { _, err := a.LinkedNote(from, "../outside.md"); return err },
+		"サブフォルダ":      func() error { _, err := a.LinkedNote(from, "./sub/x.md"); return err },
+		"Markdown 以外": func() error { _, err := a.LinkedNote(from, "./script.bat"); return err },
+		"未登録のリンク元":    func() error { _, err := a.LinkedNote(filepath.Join(root, "none.md"), "./x.md"); return err },
+		"ファイル名にできない":  func() error { _, err := a.TagNote("a/b"); return err },
 	} {
 		if open() == nil {
 			t.Errorf("%s: エラーにならない", name)
 		}
 	}
-	if groups := a.RelatedPages(filepath.Join(root, "sub", "x.md")).Groups; len(groups) != 0 {
-		t.Fatalf("扱わない場所のページに関連ページが出ている: %+v", groups)
+	if groups := a.RelatedNotes(filepath.Join(root, "sub", "x.md")).Groups; len(groups) != 0 {
+		t.Fatalf("扱わない場所のノートに関連ノートが出ている: %+v", groups)
 	}
 }
 

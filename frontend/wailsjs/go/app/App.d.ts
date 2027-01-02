@@ -9,9 +9,9 @@ import {context} from '../models';
 
 export function CancelLoadMore():Promise<void>;
 
-export function CreatePage(arg1:string):Promise<app.CreatedPage>;
+export function CreateNote(arg1:string):Promise<app.CreatedNote>;
 
-export function DeletePage(arg1:string):Promise<app.DeleteResult>;
+export function DeleteNote(arg1:string):Promise<app.DeleteResult>;
 
 export function Entry(arg1:string):Promise<model.Entry>;
 
@@ -19,7 +19,7 @@ export function GetSettings():Promise<settings.Settings>;
 
 export function LinkPreview(arg1:string):Promise<linkcard.Preview>;
 
-export function LinkedPage(arg1:string,arg2:string):Promise<model.Entry>;
+export function LinkedNote(arg1:string,arg2:string):Promise<model.Entry>;
 
 export function LoadMore(arg1:boolean):Promise<void>;
 
@@ -31,9 +31,9 @@ export function PlanRename(arg1:string,arg2:string):Promise<app.RenamePlan>;
 
 export function ReadNote(arg1:string):Promise<app.NoteContent>;
 
-export function RelatedPages(arg1:string):Promise<store.Related>;
+export function RelatedNotes(arg1:string):Promise<store.Related>;
 
-export function RenamePage(arg1:string,arg2:string):Promise<app.RenameResult>;
+export function RenameNote(arg1:string,arg2:string):Promise<app.RenameResult>;
 
 export function SaveImage(arg1:string,arg2:string):Promise<string>;
 
@@ -55,6 +55,6 @@ export function Status():Promise<app.Status>;
 
 export function TagNames():Promise<Array<string>>;
 
-export function TagPage(arg1:string):Promise<model.Entry>;
+export function TagNote(arg1:string):Promise<model.Entry>;
 
 export function TakeStartupWarnings():Promise<Array<string>>;

@@ -6,8 +6,8 @@
  *  - 1 文字入力ごとにインクリメンタル検索が走る（検索実行は呼び出し側）
  *
  * 検索は単純な全文検索で、タグを指定する記法や AND / OR のような条件式は持たない。
- * 入力がタグの名前と一致すれば、そのタグのページが結果の先頭に出る（Go 側で並べる）。
- * Enter で何をするか（そのタグのページがまだ無ければ作るなど）は呼び出し側が決める。
+ * 入力がタグの名前と一致すれば、そのタグを表すノートが結果の先頭に出る（Go 側で並べる）。
+ * Enter で何をするか（そのタグを表すノートがまだ無ければ作るなど）は呼び出し側が決める。
  */
 
 import { useEffect, useRef } from "react";
@@ -73,7 +73,7 @@ export function SearchBar({
           className="min-w-0 flex-1 bg-transparent text-base outline-hidden placeholder:text-ink-faint"
           value={value}
           disabled={disabled}
-          placeholder="検索 — タグの名前と一致すれば、そのタグのページを先頭に出します"
+          placeholder="検索 — タグの名前と一致すれば、そのタグを表すノートを先頭に出します"
           spellCheck={false}
           autoComplete="off"
           onChange={(e) => onChange(e.target.value)}

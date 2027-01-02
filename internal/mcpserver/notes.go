@@ -36,39 +36,39 @@ func summarize(s *store.Store, e *model.Entry) NoteSummary {
 // formatTime は日時を、タイムゾーン付きの RFC 3339 にする。
 func formatTime(t time.Time) string { return t.Local().Format(time.RFC3339) }
 
-// page は、ツールの引数 note が指すページ。
-type page struct {
-	// path はページのパス。まだ無いページなら、作るとしたらここになるパス。
+// noteRef は、ツールの引数 note が指すノート。
+type noteRef struct {
+	// path はノートのパス。まだ無いノートなら、作るとしたらここになるパス。
 	path string
-	// entry は読み込み済みのノート。まだ無いページなら nil。
+	// entry は読み込み済みのノート。まだ無いノートなら nil。
 	entry *model.Entry
 }
 
-// name はページのファイル名。
-func (p page) name() string { return filepath.Base(p.path) }
+// name はノートのファイル名。
+func (p noteRef) name() string { return filepath.Base(p.path) }
 
-// asEntry は、まだ無いページも含めてエントリとして返す（関連の索引を引くため）。
-func (p page) asEntry() *model.Entry {
+// asEntry は、まだ無いノートも含めてエントリとして返す（関連の索引を引くため）。
+func (p noteRef) asEntry() *model.Entry {
 	if p.entry != nil {
 		return p.entry
 	}
 	return model.NewMissing(p.path)
 }
 
-// resolve は、ツールの引数 note（ノートのファイル名）が指すページを返す。
+// resolve は、ツールの引数 note（ノートのファイル名）が指すノートを返す。
 //
 //   - 拡張子は省いてよい（"golang" は golang.md か golang.markdown）。
 //   - 大文字小文字と空白の連なりは、タグと同じく区別しない。
 //   - フォルダ直下のノートだけを扱う。パスの区切りを含む名前は断る。
 //
-// 読み込み済みのノートが無ければ、まだ無いページ（entry が nil）を返す。
-func resolve(s *store.Store, note string) (page, error) {
+// 読み込み済みのノートが無ければ、まだ無いノート（entry が nil）を返す。
+func resolve(s *store.Store, note string) (noteRef, error) {
 	name := strings.TrimSpace(note)
 	if name == "" {
-		return page{}, fmt.Errorf("note にノートのファイル名を入れてください")
+		return noteRef{}, fmt.Errorf("note にノートのファイル名を入れてください")
 	}
 	if strings.ContainsAny(name, `/\`) || name == "." || name == ".." {
-		return page{}, fmt.Errorf("「%s」はファイル名ではありません。note にはフォルダを含まないファイル名（golang.md など）を渡してください。"+
+		return noteRef{}, fmt.Errorf("「%s」はファイル名ではありません。note にはフォルダを含まないファイル名（golang.md など）を渡してください。"+
 			"taggo が扱うのはフォルダ直下のノートだけです", note)
 	}
 	if !model.IsMarkdown(name) {
@@ -76,25 +76,25 @@ func resolve(s *store.Store, note string) (page, error) {
 	}
 	root := s.Root()
 	path := filepath.Join(root, name)
-	if err := notefile.CheckPagePath(root, path); err != nil {
-		return page{}, fmt.Errorf("「%s」は扱えません: %w", note, err)
+	if err := notefile.CheckNotePath(root, path); err != nil {
+		return noteRef{}, fmt.Errorf("「%s」は扱えません: %w", note, err)
 	}
 
 	// ファイル名（大文字小文字と .md / .markdown の違いを除く）で探し、無ければタグとして探す。
 	found := s.FindNote(path)
 	if found == "" {
-		found = s.TagPagePath(model.PageTag(path))
+		found = s.TagNotePath(model.NoteTag(path))
 	}
 	if found != "" {
 		if e, ok := s.Get(found); ok {
-			return page{path: e.Path, entry: e}, nil
+			return noteRef{path: e.Path, entry: e}, nil
 		}
 	}
-	// まだ無いページは、タグのページと同じ名前（空白の連なりをまとめたもの）にそろえる。
-	if tagName, ok := model.TagFileName(model.PageTag(path)); ok && model.Ext(path) == ".md" {
+	// まだ無いノートは、タグを表すノートと同じ名前（空白の連なりをまとめたもの）にそろえる。
+	if tagName, ok := model.TagFileName(model.NoteTag(path)); ok && model.Ext(path) == ".md" {
 		path = filepath.Join(root, tagName)
 	}
-	return page{path: path}, nil
+	return noteRef{path: path}, nil
 }
 
 // errNotFound は、ノートもタグも見つからないときのエラー。
@@ -127,8 +127,8 @@ func nonNil[T any](items []T) []T {
 	return items
 }
 
-// pageName は、パスが空でなければそのファイル名を、空なら nil を返す。
-func pageName(path string) *string {
+// noteName は、パスが空でなければそのファイル名を、空なら nil を返す。
+func noteName(path string) *string {
 	if path == "" {
 		return nil
 	}

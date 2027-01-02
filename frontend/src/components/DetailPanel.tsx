@@ -5,15 +5,15 @@
  * ウィンドウ全体を使い、上からヘッダー、目次と本文、フッターを積む。スクロールするのは
  * 目次と本文だけで、ヘッダーとフッターはいつも同じ場所に出しておく。
  *
- * タグは本文の [[タグ]] と関連ページの見出しに出るので、ヘッダーには並べない。
+ * タグは本文の [[タグ]] と関連ノートの見出しに出るので、ヘッダーには並べない。
  * 付け外しは本文を書き換えて行う。
  *
  * ヘッダーの「ピン留め」で、このノートを一覧の先頭にピン留めする。
- * 「名前を変更」で、ファイル名と、このページを指す [[タグ]] とリンクをまとめて書き換える。
- * 「削除」で、このページのファイルをごみ箱へ移す（確かめるダイアログは App が出す）。
+ * 「名前を変更」で、ファイル名と、このノートを指す [[タグ]] とリンクをまとめて書き換える。
+ * 「削除」で、このノートのファイルをごみ箱へ移す（確かめるダイアログは App が出す）。
  *
- * まだ無いページ（ページの無いタグや、行き先の無いリンク）も、ファイルを作らずにここで開く。
- * 本文の代わりに「md ファイルを作成する」ボタンを出し、関連ページはふつうのノートと同じく並べる。
+ * まだ無いノート（表すノートの無いタグや、行き先の無いリンク）も、ファイルを作らずにここで開く。
+ * 本文の代わりに「md ファイルを作成する」ボタンを出し、関連ノートはふつうのノートと同じく並べる。
  * 作ると、そのまま本文を書き始められる。
  *
  * ヘッダー左端の「戻る／進む」で、リンクをたどる前のノートや、開く前の一覧へ戻れる。
@@ -21,10 +21,10 @@
  * ノートの画面を閉じるボタンは置かず、開く前の一覧へは「戻る」か Esc で戻る。
  * 履歴そのものと、Alt + 左右・Ctrl + [ / ]・マウスの戻る／進むボタンは App が受け持つ。
  *
- * 本文の末尾で Ctrl + N を押すと、本文の下の関連ページのカードへフォーカスを移す。
- * 関連ページの先頭のカードで Ctrl + P を押すと、本文の末尾へ戻る。
+ * 本文の末尾で Ctrl + N を押すと、本文の下の関連ノートのカードへフォーカスを移す。
+ * 関連ノートの先頭のカードで Ctrl + P を押すと、本文の末尾へ戻る。
  *
- * 左には目次をいつも出しておく。本文の見出しと関連ページのグループを並べ、クリックで
+ * 左には目次をいつも出しておく。本文の見出しと関連ノートのグループを並べ、クリックで
  * その位置までスクロールする。
  *
  * フッターには本文の文字数を表示する。
@@ -38,7 +38,7 @@
 
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { DocumentPlusIcon, MapPinIcon, PencilIcon, TrashIcon } from "@heroicons/react/20/solid";
-import type { Entry, RelatedPage } from "../api/taggo";
+import type { Entry, RelatedNote } from "../api/taggo";
 import type { NavHistory, ScrollSpot } from "../hooks/useNavHistory";
 import type { FindStatus } from "../editor/find";
 import { NoteEditor, type EditorHandle } from "../editor/NoteEditor";
@@ -55,9 +55,9 @@ import {
   relatedCardAt,
   relatedCardTop,
   relatedGroupTop,
-  RelatedPages,
-  useRelatedPages,
-} from "./RelatedPages";
+  RelatedNotes,
+  useRelatedNotes,
+} from "./RelatedNotes";
 import { TableOfContents } from "./TableOfContents";
 
 interface Props {
@@ -67,13 +67,13 @@ interface Props {
   onHome: () => void;
   /**
    * リンクをたどる。link は本文に書かれたパスを、フラグメントを除いてデコードしたもの。
-   * 実体のパスが分かっている場合は一緒に渡す。行き先がまだ無ければ、まだ無いページとして開く。
+   * 実体のパスが分かっている場合は一緒に渡す。行き先がまだ無ければ、まだ無いノートとして開く。
    */
   onFollowLink: (link: string, path?: string) => void;
-  /** タグのページ（ファイル名がそのタグのノート）を開く。まだ無ければ、まだ無いページとして開く。 */
+  /** タグを表すノート（ファイル名がそのタグのノート）を開く。まだ無ければ、まだ無いノートとして開く。 */
   onFollowTag: (tag: string) => void;
-  /** まだ無いページの md ファイルを作る。作ると、このページがそのまま編集画面になる。 */
-  onCreatePage: (entry: Entry) => Promise<void>;
+  /** まだ無いノートの md ファイルを作る。作ると、このノートがそのまま編集画面になる。 */
+  onCreateNote: (entry: Entry) => Promise<void>;
   /** 一覧の先頭にピン留めしているか。 */
   pinned: boolean;
   onTogglePin: (pinned: boolean) => void;
@@ -101,7 +101,7 @@ export function DetailPanel({
   onHome,
   onFollowLink,
   onFollowTag,
-  onCreatePage,
+  onCreateNote,
   pinned,
   onTogglePin,
   onRename,
@@ -113,12 +113,12 @@ export function DetailPanel({
   // 本文中の画像から開いた画像ビューア。閉じれば null に戻り、本文がそのまま見える。
   const [image, setImage] = useState<OpenImage | null>(null);
 
-  // 関連ページ。本文の下に、タグごとのグループにしてグリッドで並べる。
-  const related = useRelatedPages(entry);
+  // 関連ノート。本文の下に、タグごとのグループにしてグリッドで並べる。
+  const related = useRelatedNotes(entry);
   const missingLinks = useMemo(() => missingLinksOf(related), [related]);
   const missingTags = useMemo(() => missingTagsOf(related), [related]);
 
-  // 本文の文字数。本文を読み込むまでと、本文の無いページでは null。
+  // 本文の文字数。本文を読み込むまでと、本文の無いノートでは null。
   const [charCount, setCharCount] = useState<number | null>(null);
   // 目次に出す本文の見出し。文字数と同じく、本文が無い間は null。
   const [headings, setHeadings] = useState<Heading[] | null>(null);
@@ -137,25 +137,25 @@ export function DetailPanel({
   const openImage = useCallback((path: string, alt?: string) => setImage({ path, alt }), []);
   const countBody = useCallback((body: string) => setCharCount(countChars(body)), []);
 
-  // 本文と関連ページの間を Ctrl + N / Ctrl + P で行き来する。
+  // 本文と関連ノートの間を Ctrl + N / Ctrl + P で行き来する。
   const relatedRef = useRef<HTMLElement>(null);
   const [focusEndSignal, setFocusEndSignal] = useState(0);
   const enterRelated = useCallback(() => focusFirstRelatedCard(relatedRef.current), []);
   const leaveRelated = useCallback(() => setFocusEndSignal((n) => n + 1), []);
 
-  // 関連ページは件数に上限が無い。本文を 1 文字打つたびにすべてのカードを描き直さないよう、
+  // 関連ノートは件数に上限が無い。本文を 1 文字打つたびにすべてのカードを描き直さないよう、
   // 渡す関数は作り直さず、中で最新の受け口を呼ぶ。
   const follow = useRef({ onFollowLink, onFollowTag });
   useLayoutEffect(() => {
     follow.current = { onFollowLink, onFollowTag };
   });
   const followTag = useCallback((tag: string) => follow.current.onFollowTag(tag), []);
-  const openRelated = useCallback((page: RelatedPage) => {
+  const openRelated = useCallback((note: RelatedNote) => {
     // 行き先があれば開く。まだ無ければ、リンクなら書かれた場所に、タグならフォルダの直下に作る。
-    if (page.path || page.target) {
-      follow.current.onFollowLink(page.target ?? "", page.path);
-    } else if (page.tag) {
-      follow.current.onFollowTag(page.tag);
+    if (note.path || note.target) {
+      follow.current.onFollowLink(note.target ?? "", note.path);
+    } else if (note.tag) {
+      follow.current.onFollowTag(note.tag);
     }
   }, []);
 
@@ -184,7 +184,7 @@ export function DetailPanel({
     });
 
   // 移動するたびに、その項目で読んでいた位置へ合わせる（新しく開いたノートなら先頭）。
-  // 本文が読み込まれ、関連ページのカードに合わせるときはそれも届いてから合わせる。
+  // 本文が読み込まれ、関連ノートのカードに合わせるときはそれも届いてから合わせる。
   // 同じノートへ戻った場合は読み直しが起きないので、その場で合わせる。
   const editorRef = useRef<EditorHandle>(null);
   const pendingSpot = useRef<ScrollSpot | null>(null);
@@ -215,7 +215,7 @@ export function DetailPanel({
     pendingSpot.current = history.current.kind === "note" ? history.current.spot : null;
     const samePath = shownPath.current === entry.path;
     shownPath.current = entry.path;
-    // まだ無いページは読み込む本文が無い。
+    // まだ無いノートは読み込む本文が無い。
     if (!samePath) bodyReady.current = entry.missing ?? false;
     restoreSpot();
     // 移動（navId）ごとに一度だけ合わせる。
@@ -223,7 +223,7 @@ export function DetailPanel({
   }, [navId]);
   useLayoutEffect(() => {
     if (related) restoreSpot();
-    // 関連ページが届いたときだけ合わせる。
+    // 関連ノートが届いたときだけ合わせる。
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [related]);
 
@@ -245,7 +245,7 @@ export function DetailPanel({
     return () => trackSpot(null);
   }, [trackSpot]);
 
-  // Ctrl + / で、本文の中を探す入力欄を出す。入力欄や編集画面の中でも効かせる。本文の無いページと、
+  // Ctrl + / で、本文の中を探す入力欄を出す。入力欄や編集画面の中でも効かせる。本文の無いノートと、
   // ダイアログや画像ビューアが重なっている間は何もしない。
   const missing = entry.missing ?? false;
   useEffect(() => {
@@ -282,7 +282,7 @@ export function DetailPanel({
     return () => window.removeEventListener("keydown", onKeyDown);
   }, [finding, closeFind, onClose]);
 
-  // 目次から、見出しや関連ページのグループへ移る。前の位置に合わせる途中なら、そちらはやめる。
+  // 目次から、見出しや関連ノートのグループへ移る。前の位置に合わせる途中なら、そちらはやめる。
   const jumpToHeading = ({ pos }: Heading) => {
     pendingSpot.current = null;
     holdAt(() => editorRef.current?.lineTop(pos), JUMP_GAP);
@@ -309,7 +309,7 @@ export function DetailPanel({
           <h2 className="m-0 min-w-0 flex-1 py-1 text-base leading-6 wrap-anywhere" title={entry.path}>
             {entry.title}
           </h2>
-          {/* まだ無いページは一覧に無いので、ピン留めも名前の変更も削除もできない。 */}
+          {/* まだ無いノートは一覧に無いので、ピン留めも名前の変更も削除もできない。 */}
           {!entry.missing && (
             <div className="-mr-1.5 flex shrink-0 items-center text-ink-muted">
               <Button
@@ -326,7 +326,7 @@ export function DetailPanel({
                 variant="ghost"
                 className={`${ICON_BUTTON} hover:text-ink`}
                 aria-label="名前を変更"
-                title="名前を変更（このページを指す [[タグ]] とリンクも書き換える）"
+                title="名前を変更（このノートを指す [[タグ]] とリンクも書き換える）"
                 onClick={onRename}
               >
                 <PencilIcon className="size-4" aria-hidden="true" />
@@ -367,18 +367,18 @@ export function DetailPanel({
             )}
             <div
               ref={contentRef}
-              // キー操作で移った関連ページのカードの、フォーカスの印が端で切れないよう、少し空けて止める。
+              // キー操作で移った関連ノートのカードの、フォーカスの印が端で切れないよう、少し空けて止める。
               className="min-h-0 flex-1 scroll-py-2 overflow-auto"
             >
               <div
-                // 関連ページのグリッドは本文より広く取り、カードを横に多く並べる。
+                // 関連ノートのグリッドは本文より広く取り、カードを横に多く並べる。
                 className="mx-auto flex min-h-full max-w-243 flex-col items-center px-5 pt-4 pb-8"
               >
                 {/* 本文の 1 行が長くなりすぎないよう、横幅は本文の最大幅
                     （全角 38 文字 = 18px × 38 = 42.75rem = 171）で止める。 */}
                 <div className="w-full max-w-171">
                   {entry.missing ? (
-                    <MissingPageNotice entry={entry} onCreate={onCreatePage} />
+                    <MissingNoteNotice entry={entry} onCreate={onCreateNote} />
                   ) : (
                     <NoteEditor
                       entry={entry}
@@ -398,13 +398,13 @@ export function DetailPanel({
                     />
                   )}
                 </div>
-                {/* 関連ページは本文の下にグリッドで並べ、本文と一緒にスクロールする。
+                {/* 関連ノートは本文の下にグリッドで並べ、本文と一緒にスクロールする。
                     読み込み中は出さず、「無い」表示が一瞬出るのを避ける。 */}
                 {related && (
-                  <aside ref={relatedRef} className="mt-14 w-full border-t border-line pt-6" aria-label="関連ページ">
-                    <RelatedPages
+                  <aside ref={relatedRef} className="mt-14 w-full border-t border-line pt-6" aria-label="関連ノート">
+                    <RelatedNotes
                       related={related}
-                      pageName={entry.name.slice(0, entry.name.length - entry.ext.length)}
+                      noteName={entry.name.slice(0, entry.name.length - entry.ext.length)}
                       onOpen={openRelated}
                       onFollowTag={followTag}
                       onExitTop={leaveRelated}
@@ -439,17 +439,17 @@ function countChars(source: string): number {
 }
 
 /**
- * まだ無いページで、本文の代わりに出す案内。md ファイルを作ると、このページが
+ * まだ無いノートで、本文の代わりに出す案内。md ファイルを作ると、このノートが
  * そのまま編集画面に切り替わる。
  */
-function MissingPageNotice({ entry, onCreate }: { entry: Entry; onCreate: (entry: Entry) => Promise<void> }) {
+function MissingNoteNotice({ entry, onCreate }: { entry: Entry; onCreate: (entry: Entry) => Promise<void> }) {
   const [creating, setCreating] = useState(false);
   return (
     <div className="flex flex-col items-center gap-3 rounded-lg border border-dashed border-line px-6 py-10 text-center">
       <p className="m-0 text-base font-semibold text-ink">このノートはまだありません</p>
       <p className="m-0 text-sm text-ink-muted">
         「{entry.name}」を作ると、ここで本文を書けるようになります。
-        下に、このページを指しているノートが並びます。
+        下に、このノートを指しているノートが並びます。
       </p>
       <Button
         variant="primary"

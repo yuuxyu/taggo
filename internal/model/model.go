@@ -40,7 +40,7 @@ type Entry struct {
 	Thumbnail string `json:"thumbnail,omitempty"`
 
 	// Links は Markdown 本文から見つかった、他のノートへのリンク。書かれたままの
-	// 相対パス（"./sub/impl.md" など）で、関連ページのグラフ構築に使う。
+	// 相対パス（"./sub/impl.md" など）で、関連ノートのグラフ構築に使う。
 	Links []string `json:"links,omitempty"`
 
 	// SearchText は検索で探す本文の全体。Front Matter を除き、小文字にそろえてある。
@@ -52,13 +52,13 @@ type Entry struct {
 	// 読み取りに失敗したことを隠さずに、ファイル自体は一覧に表示するため。
 	Err string `json:"err,omitempty"`
 
-	// Missing は、まだファイルの無いページであることを表す。ページの無いタグや、行き先の
-	// 無いリンクをたどったときに、ファイルを作らずにページとして開くために使う。
+	// Missing は、まだファイルの無いノートであることを表す。表すノートの無いタグや、行き先の
+	// 無いリンクをたどったときに、ファイルを作らずにノートとして開くために使う。
 	// BuntDB には載せない。
 	Missing bool `json:"missing,omitempty"`
 }
 
-// NewMissing は、まだファイルの無いページ path のエントリを組み立てる。
+// NewMissing は、まだファイルの無いノート path のエントリを組み立てる。
 // 名前はファイル名から決まり、タグもリンクも持たない。
 func NewMissing(path string) *Entry {
 	name := filepath.Base(path)
@@ -127,9 +127,9 @@ func IsMarkdown(path string) bool {
 // Ext はパスの拡張子を小文字にして返す。
 func Ext(path string) string { return strings.ToLower(filepath.Ext(path)) }
 
-// PageTag は、ノートのファイル名が表すタグを返す。拡張子を除いたファイル名を
+// NoteTag は、ノートのファイル名が表すタグを返す。拡張子を除いたファイル名を
 // タグと同じ規則で正規化したもの。
-func PageTag(path string) string {
+func NoteTag(path string) string {
 	name := filepath.Base(path)
 	return NormalizeTag(strings.TrimSuffix(name, filepath.Ext(name)))
 }
@@ -137,9 +137,9 @@ func PageTag(path string) string {
 // TagKey は、タグを大文字小文字を区別せずに突き合わせるためのキーを返す。
 func TagKey(tag string) string { return strings.ToLower(NormalizeTag(tag)) }
 
-// TagFileName は、タグ tag を表すページのファイル名（"タグ.md"）を返す。
+// TagFileName は、タグ tag を表すノートのファイル名（"タグ.md"）を返す。
 // Windows のファイル名に使えない文字を含むタグや、予約されたデバイス名と同じタグは、
-// ページにできないので ok に false を返す。Linux でも同じ決まりにする。ノートのフォルダを
+// ノートにできないので ok に false を返す。Linux でも同じ決まりにする。ノートのフォルダを
 // 同期サービスなどで Windows と行き来させても、同じ名前で置けるようにするため。
 func TagFileName(tag string) (name string, ok bool) {
 	t := NormalizeTag(tag)

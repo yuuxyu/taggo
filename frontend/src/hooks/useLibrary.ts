@@ -44,7 +44,7 @@ export interface Library {
   total: number;
   /**
    * entries の先頭のうち、並び順とは別枠で並べる件数。検索語が無ければピン留めしたノート、
-   * あれば検索語と同じ名前のタグのページ。グリッドではこの分を残りと行を分けて並べる。
+   * あれば検索語と同じ名前のタグを表すノート。グリッドではこの分を残りと行を分けて並べる。
    */
   head: number;
   /** ピン留めしているノートのパス。ピン留めした順。 */
@@ -204,7 +204,7 @@ export function useLibrary(initialSort: SortOrder): Library {
       void getStatus().then(setStatus);
     });
 
-    // ページの名前を変えたら、一覧の同じ位置のまま新しいエントリへ差し替える。
+    // ノートの名前を変えたら、一覧の同じ位置のまま新しいエントリへ差し替える。
     // 名前の順や検索に合うかどうかも変わるので、あわせて引き直しを頼む。
     const offRenamed = on<EntryRenamed>(Events.entryRenamed, ({ from, entry }) => {
       setEntries((prev) => prev.map((e) => (e.path === from ? entry : e)));

@@ -51,13 +51,13 @@ type Backlink struct {
 }
 
 // Backlinks は entry のノートを指しているノート（リンク元）を返す。entry は
-// まだ無いページ（model.NewMissing）でもよい。
+// まだ無いノート（model.NewMissing）でもよい。
 //
-// 中身は関連ページのリンク元のグループ（Related の最初のグループ）と同じで、並び順も同じ
-// （entry と重なるタグの多い順、同じなら更新日時の新しい順）。関連ページと違い、件数の上限は無い。
+// 中身は関連ノートのリンク元のグループ（Related の最初のグループ）と同じで、並び順も同じ
+// （entry と重なるタグの多い順、同じなら更新日時の新しい順）。関連ノートと違い、件数の上限は無い。
 func (s *Store) Backlinks(entry *model.Entry) []Backlink {
 	s.mu.RLock()
-	byTag := s.tagged[tagPageKey(entry)]
+	byTag := s.tagged[tagNoteKey(entry)]
 	byLink := s.backlinks[noteKey(entry.Path)]
 	paths := sortedPaths(unionPaths(byTag, byLink))
 	vias := make(map[string]Backlink, len(paths))
@@ -115,31 +115,31 @@ func (s *Store) Backlinks(entry *model.Entry) []Backlink {
 
 // TagStat は 1 つのタグの使われ方。
 type TagStat struct {
-	// Tag はタグの表記。本文で使われている表記を優先し、使われていなければページのファイル名の表記。
+	// Tag はタグの表記。本文で使われている表記を優先し、使われていなければノートのファイル名の表記。
 	Tag string
-	// Count は、そのタグを付けたノートの数。ページはあるが誰も使っていなければ 0。
+	// Count は、そのタグを付けたノートの数。表すノートはあるが、誰も使っていなければ 0。
 	Count int
-	// Page はタグのページのパス。まだ無ければ空。
-	Page string
+	// Note はタグを表すノートのパス。まだ無ければ空。
+	Note string
 }
 
-// TagStats は、使われているタグと、ページのあるタグを返す。
+// TagStats は、使われているタグと、表すノートのあるタグを返す。
 // 並びと表記のまとめ方は TagNames と同じ（使われている件数の多い順、同じなら名前の順）。
 func (s *Store) TagStats() []TagStat {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 
-	stats := make(map[string]*TagStat, len(s.tagCounts)+len(s.tagPages))
+	stats := make(map[string]*TagStat, len(s.tagCounts)+len(s.tagNotes))
 	for key, tag := range s.tagSpelling {
 		stats[key] = &TagStat{Tag: tag, Count: s.tagCounts[key]}
 	}
-	for key, paths := range s.tagPages {
-		page := pickOne(paths)
+	for key, paths := range s.tagNotes {
+		note := pickOne(paths)
 		if st, ok := stats[key]; ok {
-			st.Page = page
+			st.Note = note
 			continue
 		}
-		stats[key] = &TagStat{Tag: model.PageTag(page), Page: page}
+		stats[key] = &TagStat{Tag: model.NoteTag(note), Note: note}
 	}
 
 	keys := make([]string, 0, len(stats))

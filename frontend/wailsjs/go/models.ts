@@ -1,11 +1,11 @@
 export namespace app {
 	
-	export class CreatedPage {
+	export class CreatedNote {
 	    entry?: model.Entry;
 	    created: boolean;
 	
 	    static createFrom(source: any = {}) {
-	        return new CreatedPage(source);
+	        return new CreatedNote(source);
 	    }
 	
 	    constructor(source: any = {}) {
@@ -299,7 +299,7 @@ export namespace settings {
 
 export namespace store {
 	
-	export class RelatedPage {
+	export class RelatedNote {
 	    target?: string;
 	    tag?: string;
 	    path?: string;
@@ -309,7 +309,7 @@ export namespace store {
 	    thumbnail?: string;
 	
 	    static createFrom(source: any = {}) {
-	        return new RelatedPage(source);
+	        return new RelatedNote(source);
 	    }
 	
 	    constructor(source: any = {}) {
@@ -325,8 +325,8 @@ export namespace store {
 	}
 	export class RelatedGroup {
 	    tag?: string;
-	    page?: RelatedPage;
-	    pages: RelatedPage[];
+	    note?: RelatedNote;
+	    notes: RelatedNote[];
 	
 	    static createFrom(source: any = {}) {
 	        return new RelatedGroup(source);
@@ -335,8 +335,8 @@ export namespace store {
 	    constructor(source: any = {}) {
 	        if ('string' === typeof source) source = JSON.parse(source);
 	        this.tag = source["tag"];
-	        this.page = this.convertValues(source["page"], RelatedPage);
-	        this.pages = this.convertValues(source["pages"], RelatedPage);
+	        this.note = this.convertValues(source["note"], RelatedNote);
+	        this.notes = this.convertValues(source["notes"], RelatedNote);
 	    }
 	
 		convertValues(a: any, classs: any, asMap: boolean = false): any {

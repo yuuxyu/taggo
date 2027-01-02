@@ -56,17 +56,17 @@ func TestReadUsesHeadingAfterBOM(t *testing.T) {
 
 // 名前を変えるとき、BOM の後ろの 1 行目の見出しも書き換え、BOM は残すこと。
 func TestRenameRefsRewriteKeepsBOM(t *testing.T) {
-	r := RenameRefs{OldName: "page", NewName: "newpage", LinksTo: linksToPage, Self: true}
+	r := RenameRefs{OldName: "note", NewName: "newnote", LinksTo: linksToNote, Self: true}
 
-	got, changed := r.Rewrite(withBOM("# page\r\n\r\n[[page]] と本文\r\n"))
-	if want := withBOM("# newpage\r\n\r\n[[newpage]] と本文\r\n"); !changed || string(got) != string(want) {
+	got, changed := r.Rewrite(withBOM("# note\r\n\r\n[[note]] と本文\r\n"))
+	if want := withBOM("# newnote\r\n\r\n[[newnote]] と本文\r\n"); !changed || string(got) != string(want) {
 		t.Fatalf("書き換えが違う:\n%q\nwant\n%q", got, want)
 	}
 
 	// Front Matter の中は、BOM があっても書き換えない。
-	in := withBOM("---\nalias: [[page]]\n---\n# page\n")
+	in := withBOM("---\nalias: [[note]]\n---\n# note\n")
 	got, _ = r.Rewrite(in)
-	if want := withBOM("---\nalias: [[page]]\n---\n# newpage\n"); string(got) != string(want) {
+	if want := withBOM("---\nalias: [[note]]\n---\n# newnote\n"); string(got) != string(want) {
 		t.Fatalf("Front Matter の扱いが違う:\n%q\nwant\n%q", got, want)
 	}
 }

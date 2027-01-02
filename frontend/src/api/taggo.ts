@@ -11,24 +11,24 @@ import type { app, linkcard, model, store } from "../../wailsjs/go/models";
 
 export type Entry = model.Entry;
 export type Status = app.Status;
-export type RelatedPage = store.RelatedPage;
+export type RelatedNote = store.RelatedNote;
 export type Related = store.Related;
 export type RelatedGroup = store.RelatedGroup;
 export type SearchResult = store.Result;
 /** リンクカードに出す内容。kind は "page" / "youtube" / "x" のいずれか。 */
 export type LinkPreview = linkcard.Preview;
-/** ページの名前を変える前に確かめてもらう、変更の見込み。 */
+/** ノートの名前を変える前に確かめてもらう、変更の見込み。 */
 export type RenamePlan = app.RenamePlan;
-/** ページの名前を変えた結果。 */
+/** ノートの名前を変えた結果。 */
 export type RenameResult = app.RenameResult;
-/** ページを削除した結果。 */
+/** ノートを削除した結果。 */
 export type DeleteResult = app.DeleteResult;
 /** 編集画面で開くノートの中身と、読んだときのファイルの中身を表す値。 */
 export type NoteContent = app.NoteContent;
 /** ノートの保存の結果。 */
 export type SaveResult = app.SaveResult;
-/** まだ無いページを作った結果。 */
-export type CreatedPage = app.CreatedPage;
+/** まだ無いノートを作った結果。 */
+export type CreatedNote = app.CreatedNote;
 
 /** 一覧の並び順。Go 側の store.SortOrder と対応する。 */
 export type SortOrder = "modified_desc" | "name_asc" | "relevance";
@@ -109,7 +109,7 @@ export interface EntryChanged {
   removed?: boolean;
 }
 
-/** ページの名前の変更イベントのペイロード。from と to は変更前と変更後のパス。 */
+/** ノートの名前の変更イベントのペイロード。from と to は変更前と変更後のパス。 */
 export interface EntryRenamed {
   from: string;
   to: string;
@@ -151,7 +151,7 @@ export const getStatus = (): Promise<Status> => Backend.Status();
 
 /**
  * 検索バーの入力でエントリを絞り込む。空白で区切った語をすべて含むものが結果になる。
- * 先頭の head 件は別枠（検索語が無ければピン留め、あれば検索語と同じ名前のタグのページ）。
+ * 先頭の head 件は別枠（検索語が無ければピン留め、あれば検索語と同じ名前のタグを表すノート）。
  */
 export const search = (query: string, sort: SortOrder): Promise<SearchResult> =>
   Backend.Search({ query, sort, offset: 0, limit: 0 });
@@ -160,21 +160,21 @@ export const search = (query: string, sort: SortOrder): Promise<SearchResult> =>
 export const getEntry = (path: string): Promise<Entry> => Backend.Entry(path);
 
 /**
- * from のノートに書かれた Markdown のリンク link の行き先のページを取得する。
+ * from のノートに書かれた Markdown のリンク link の行き先のノートを取得する。
  * link は本文に書かれたパスを、フラグメントを除いてデコードしたもの。
- * 行き先がまだ無ければ、ファイルを作らずに「まだ無いページ」（missing）が返る。
+ * 行き先がまだ無ければ、ファイルを作らずに「まだ無いノート」（missing）が返る。
  */
-export const linkedPage = (from: string, link: string): Promise<Entry> =>
-  Backend.LinkedPage(from, link);
+export const linkedNote = (from: string, link: string): Promise<Entry> =>
+  Backend.LinkedNote(from, link);
 
 /**
- * タグを表すページ（ファイル名がそのタグのノート）を取得する。
- * まだ無ければ、ファイルを作らずに「まだ無いページ」（missing）が返る。
+ * タグを表すノート（ファイル名がそのタグのノート）を取得する。
+ * まだ無ければ、ファイルを作らずに「まだ無いノート」（missing）が返る。
  */
-export const tagPage = (tag: string): Promise<Entry> => Backend.TagPage(tag);
+export const tagNote = (tag: string): Promise<Entry> => Backend.TagNote(tag);
 
-/** そのノートの関連ページを取得する。まだ無いページでも、そのページを指しているノートが返る。 */
-export const getRelatedPages = (path: string): Promise<Related> => Backend.RelatedPages(path);
+/** そのノートの関連ノートを取得する。まだ無いノートでも、そのノートを指しているノートが返る。 */
+export const getRelatedNotes = (path: string): Promise<Related> => Backend.RelatedNotes(path);
 
 /** 編集画面で開くノートの中身（Front Matter も含めたファイルの中身）を読む。 */
 export const readNote = (path: string): Promise<NoteContent> => Backend.ReadNote(path);
@@ -205,27 +205,27 @@ export const getLinkPreview = (url: string): Promise<LinkPreview> => Backend.Lin
 
 
 /**
- * まだ無いページ（linkedPage や tagPage が返したもの）の md ファイルを、ファイル名を見出しにして作る。
- * 作ったページはすぐ一覧に載る。既にあったファイルなら作らずにそのページが返る（created が false）。
+ * まだ無いノート（linkedNote や tagNote が返したもの）の md ファイルを、ファイル名を見出しにして作る。
+ * 作ったノートはすぐ一覧に載る。既にあったファイルなら作らずにそのノートが返る（created が false）。
  */
-export const createPage = (path: string): Promise<CreatedPage> => Backend.CreatePage(path);
+export const createNote = (path: string): Promise<CreatedNote> => Backend.CreateNote(path);
 
-/** ページの名前を name に変えたときに書き換わるノートを調べる。ファイルはまだ何も変えない。 */
+/** ノートの名前を name に変えたときに書き換わるノートを調べる。ファイルはまだ何も変えない。 */
 export const planRename = (path: string, name: string): Promise<RenamePlan> =>
   Backend.PlanRename(path, name);
 
 /**
- * ページの名前を name に変え、そのページを指す [[タグ]] と Markdown のリンクを、
+ * ノートの名前を name に変え、そのノートを指す [[タグ]] と Markdown のリンクを、
  * フォルダ直下のすべてのノートで書き換える。planRename の結果を確かめてもらってから呼ぶこと。
  */
-export const renamePage = (path: string, name: string): Promise<RenameResult> =>
-  Backend.RenamePage(path, name);
+export const renameNote = (path: string, name: string): Promise<RenameResult> =>
+  Backend.RenameNote(path, name);
 
 /**
- * ページのファイルをごみ箱へ移し、一覧から除く。ほかのノートの [[タグ]] とリンクは書き換えない。
+ * ノートのファイルをごみ箱へ移し、一覧から除く。ほかのノートの [[タグ]] とリンクは書き換えない。
  * ごみ箱の無いドライブで、完全に消す確認を利用者がやめたときは cancelled が返る。
  */
-export const deletePage = (path: string): Promise<DeleteResult> => Backend.DeletePage(path);
+export const deleteNote = (path: string): Promise<DeleteResult> => Backend.DeleteNote(path);
 
 /** 一覧の先頭にノートをピン留めする（pinned が false なら外す）。フォルダの .taggo.json に保存される。 */
 export const setPinned = (path: string, pinned: boolean): Promise<void> =>

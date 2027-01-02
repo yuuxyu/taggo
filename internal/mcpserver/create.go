@@ -49,7 +49,7 @@ func (t *tools) createNote(ctx context.Context, _ *mcp.CallToolRequest, in creat
 	}
 	title := strings.TrimSuffix(name, ".md")
 	path := filepath.Join(root, name)
-	existing, err := t.existingPage(path, title)
+	existing, err := t.existingNote(path, title)
 	if err != nil {
 		return nil, writeResult{}, err
 	}
@@ -114,17 +114,17 @@ func (t *tools) createNote(ctx context.Context, _ *mcp.CallToolRequest, in creat
 	return nil, out, nil
 }
 
-// existingPage は、path（タグ title のページ）と同じページが既にあれば、そのファイル名を返す。
+// existingNote は、path（タグ title を表すノート）と同じノートが既にあれば、そのファイル名を返す。
 // 大文字小文字と .md / .markdown の違いは区別しない。走査の上限で読んでいないファイルも確かめる。
-func (t *tools) existingPage(path, title string) (string, error) {
+func (t *tools) existingNote(path, title string) (string, error) {
 	s := t.lib.store
 	if found := s.FindNote(path); found != "" {
 		return filepath.Base(found), nil
 	}
-	if found := s.TagPagePath(title); found != "" {
+	if found := s.TagNotePath(title); found != "" {
 		return filepath.Base(found), nil
 	}
-	same, err := notefile.SamePage(filepath.Dir(path), title)
+	same, err := notefile.SameNoteFiles(filepath.Dir(path), title)
 	if err != nil {
 		return "", err
 	}
