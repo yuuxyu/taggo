@@ -59,6 +59,8 @@ type Preview struct {
 	SiteName string `json:"siteName,omitempty"`
 	// Author は動画のチャンネル名や、投稿者の @ から始まる ID。
 	Author string `json:"author,omitempty"`
+	// Start は動画の再生を始める位置（秒）。URL で指定されていなければ 0。
+	Start int `json:"start,omitempty"`
 }
 
 const (
@@ -95,6 +97,9 @@ var xPages = []string{
 	"compose", "download", "explore", "home", "i", "jobs", "login", "logout", "messages",
 	"notifications", "privacy", "search", "settings", "signup", "tos",
 }
+
+// youtubeStart は、YouTube の URL の t に書く再生位置（20285・6870s・1h2m3s）。
+var youtubeStart = regexp.MustCompile(`^(\d+|(\d+h)?(\d+m)?(\d+s)?)$`)
 
 // ErrBlockedAddress は、取得先が外部の公開アドレスでないときに返る。
 var ErrBlockedAddress = errors.New("ローカルネットワークのアドレスには接続しません")
@@ -355,7 +360,24 @@ func (c *Client) fetchYouTube(ctx context.Context, u *url.URL) (*Preview, error)
 		Image:    c.largestThumbnail(ctx, absoluteURL(u, res.ThumbnailURL)),
 		SiteName: "YouTube",
 		Author:   clean(res.AuthorName),
+		Start:    startSeconds(u.Query().Get("t")),
 	}, nil
+}
+
+// startSeconds は、YouTube の URL の t の値を秒にする。読めない値は 0 にする。
+func startSeconds(t string) int {
+	if !youtubeStart.MatchString(t) {
+		return 0
+	}
+	if !strings.ContainsAny(t, "hms") {
+		t += "s"
+	}
+	// 桁があふれたときもエラーになる。
+	d, err := time.ParseDuration(t)
+	if err != nil {
+		return 0
+	}
+	return int(d / time.Second)
 }
 
 // largestThumbnail は、動画のサムネイルのうち、いちばん大きいものの URL を返す。

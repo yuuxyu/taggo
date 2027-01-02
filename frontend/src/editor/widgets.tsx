@@ -2,7 +2,8 @@
  * 編集画面で、Markdown の記述の代わりに見せる部品（ウィジェット）。
  *
  * カーソルが外れている間だけ、画像の記述は画像に、`- [ ]` はチェックボックスに、
- * URL だけの行はリンクカードに、表と mermaid のコードブロックは描いた結果に置き換える。
+ * URL だけの行はリンクカードに、タグだけの行の並びはチップに、表と mermaid のコードブロックは
+ * 描いた結果に置き換える。
  * カーソルが入ると元の記述に戻るので、そのまま書き直せる。
  */
 
@@ -10,11 +11,11 @@ import type { ReactNode } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import type { EditorView } from "@codemirror/view";
 import { WidgetType } from "@codemirror/view";
-import { BrowserOpenURL } from "../../wailsjs/runtime/runtime";
 import { imageURL } from "../api/taggo";
 import { LinkCard } from "../components/LinkCard";
 import { MarkdownBlock } from "../components/MarkdownBlock";
 import { Mermaid } from "../components/Mermaid";
+import { INTERNAL_LINK, MISSING_LINK } from "../links";
 import { hostOf, type EditorHost } from "./host";
 import { PENDING_IMAGE_PREFIX } from "./pasteImage";
 
@@ -192,43 +193,94 @@ function editAt(view: EditorView, dom: Element) {
   view.focus();
 }
 
-/** URL だけを書いた行の代わりに出すリンクカード。カードの外側をクリックすると URL を書き直せる。 */
-export class LinkCardWidget extends ReactWidget {
-  protected className = "flow-root py-1";
+/** 書いた順に同じものが並んでいるか。 */
+function sameList(a: readonly string[], b: readonly string[]): boolean {
+  return a.length === b.length && a.every((v, i) => v === b[i]);
+}
 
-  constructor(readonly url: string) {
+/** `[[タグ]]` の見た目と説明。表すノートがまだ無いタグは赤みがかった色にする。 */
+export function tagLook(host: EditorHost, tag: string): { className: string; title: string } {
+  return host.missingTags.has(tag.toLowerCase())
+    ? { className: MISSING_LINK, title: `「${tag}」のノートはまだありません。クリックで開くと作成できます` }
+    : { className: INTERNAL_LINK, title: `「${tag}」のノートを開く` };
+}
+
+/**
+ * `[[タグ]]` だけの行の並びの代わりに、横に並べて出すタグのチップ。
+ * チップのクリックはエディタ側（livePreview の mousedown）で受けて、タグを表すノートを開く。
+ * チップの外側をクリックするとタグの記述を書き直せる。
+ */
+export class TagChipsWidget extends WidgetType {
+  /** @param stamp 表すノートの有無が変わると増える番号。変わったら描き直す */
+  constructor(
+    readonly tags: readonly string[],
+    readonly stamp: number,
+  ) {
     super();
   }
 
-  eq(other: LinkCardWidget) {
-    return other.url === this.url;
+  eq(other: TagChipsWidget) {
+    return other.stamp === this.stamp && sameList(other.tags, this.tags);
+  }
+
+  toDOM(view: EditorView) {
+    const dom = document.createElement("div");
+    dom.className = "flex cursor-text flex-wrap gap-2 py-1";
+    dom.title = "クリックでタグを書き直す";
+    dom.addEventListener("mousedown", (e) => {
+      if (e.button !== 0 || e.target !== dom) return;
+      e.preventDefault();
+      editAt(view, dom);
+    });
+    const host = hostOf(view.state);
+    if (!host) return dom;
+    for (const tag of this.tags) {
+      const { className, title } = tagLook(host, tag);
+      const chip = document.createElement("span");
+      chip.className = `${className} cursor-pointer rounded-md bg-sunken px-2 py-0.5 text-[0.85em] leading-normal`;
+      chip.title = title;
+      chip.dataset.tag = tag;
+      chip.dataset.follow = "1";
+      chip.textContent = tag;
+      dom.append(chip);
+    }
+    return dom;
+  }
+
+  ignoreEvent() {
+    return false;
+  }
+}
+
+/**
+ * URL だけを書いた行の代わりに出すリンクカード。続けて書いた URL は、小さいカードにして横に並べる。
+ * カードの外側をクリックすると URL を書き直せる。
+ */
+export class LinkCardsWidget extends ReactWidget {
+  protected className = "flow-root py-1";
+
+  constructor(readonly urls: readonly string[]) {
+    super();
+  }
+
+  eq(other: LinkCardsWidget) {
+    return sameList(other.urls, this.urls);
   }
 
   protected render(view: EditorView) {
+    const compact = this.urls.length > 1;
     return (
       <div
+        className={compact ? "grid grid-cols-[repeat(auto-fit,minmax(16rem,1fr))] gap-2 py-2" : undefined}
         onMouseDown={(e) => {
           if ((e.target as Element).closest("a")) return;
           e.preventDefault();
           editAt(view, e.currentTarget);
         }}
       >
-        <LinkCard
-          url={this.url}
-          fallback={
-            <a
-              href={this.url}
-              className="text-accent-ink underline"
-              onClick={(e) => {
-                e.preventDefault();
-                BrowserOpenURL(this.url);
-              }}
-            >
-              {this.url}
-              <span className="ml-0.5 inline-block text-[0.8em]">↗</span>
-            </a>
-          }
-        />
+        {this.urls.map((url, i) => (
+          <LinkCard key={i} url={url} compact={compact} />
+        ))}
       </div>
     );
   }

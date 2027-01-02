@@ -8,7 +8,7 @@
  * 本文の中を探している間（find.ts）は、今いる場所も、カーソルがあるときと同じに見せる。
  *
  * 行の中で完結する見た目は、画面に見えている範囲だけを ViewPlugin で作る。表・mermaid・
- * リンクカードのように行ごと置き換えるものは、CodeMirror の決まりで StateField から渡す。
+ * リンクカード・タグのチップのように行ごと置き換えるものは、CodeMirror の決まりで StateField から渡す。
  */
 
 import { syntaxTree } from "@codemirror/language";
@@ -21,6 +21,7 @@ import {
   type Command,
   type DecorationSet,
   type ViewUpdate,
+  type WidgetType,
 } from "@codemirror/view";
 import type { SyntaxNode, SyntaxNodeRef } from "@lezer/common";
 import { normalizeTag } from "../bracketTags";
@@ -43,9 +44,11 @@ import {
   CodeLabelWidget,
   ExternalMarkWidget,
   ImageWidget,
-  LinkCardWidget,
+  LinkCardsWidget,
   MermaidWidget,
   TableWidget,
+  TagChipsWidget,
+  tagLook,
 } from "./widgets";
 
 /** 見出しの行。prose（以前のプレビュー）に近い大きさにする。行の間隔は余白（padding）で取る。
@@ -163,16 +166,22 @@ function linkMark(host: EditorHost, href: string, hidden: boolean) {
   });
 }
 
-/** `[[タグ]]` の文字に付ける見た目。表すノートがまだ無いタグは赤みがかった色にする。 */
+/** BracketTag の中に書かれたタグを、正規化して返す。 */
+function tagOf(doc: Text, node: SyntaxNode): string {
+  const [open, close] = node.getChildren("BracketTagMark");
+  return normalizeTag(doc.sliceString(open.to, close.from));
+}
+
+/** `[[タグ]]` の文字に付ける見た目。 */
 function tagMark(host: EditorHost, tag: string, hidden: boolean) {
-  const missing = host.missingTags.has(tag.toLowerCase());
-  let title = missing
-    ? `「${tag}」のノートはまだありません。クリックで開くと作成できます`
-    : `「${tag}」のノートを開く`;
-  if (!hidden) title += "（Ctrl + クリック）";
+  const look = tagLook(host, tag);
   return Decoration.mark({
-    class: `${missing ? MISSING_LINK : INTERNAL_LINK} cursor-pointer`,
-    attributes: { "data-tag": tag, title, ...(hidden ? { "data-follow": "1" } : {}) },
+    class: `${look.className} cursor-pointer`,
+    attributes: {
+      "data-tag": tag,
+      title: hidden ? look.title : `${look.title}（Ctrl + クリック）`,
+      ...(hidden ? { "data-follow": "1" } : {}),
+    },
   });
 }
 
@@ -277,9 +286,8 @@ function buildInline(view: EditorView): DecorationSet {
       case "BracketTag": {
         const [open, close] = node.getChildren("BracketTagMark");
         if (!open || !close) return false;
-        const tag = normalizeTag(doc.sliceString(open.to, close.from));
         const hidden = !reveal.range(ref.from, ref.to);
-        out.push(tagMark(host, tag, hidden).range(open.to, close.from));
+        out.push(tagMark(host, tagOf(doc, node), hidden).range(open.to, close.from));
         if (hidden) {
           hide(open.from, open.to);
           hide(close.from, close.to);
@@ -482,15 +490,97 @@ const inlinePlugin = ViewPlugin.fromClass(
 type BlockCandidate =
   | { kind: "table"; from: number; to: number; source: string }
   | { kind: "mermaid"; from: number; to: number; source: string }
-  | { kind: "linkCard"; from: number; to: number; url: string };
+  /** 続けて書いた URL の行。1 つなら大きいカードに、2 つ以上なら小さいカードにして横に並べる。 */
+  | { kind: "linkCards"; from: number; to: number; urls: string[] }
+  /** `[[タグ]]` だけの行の並び。tags は正規化したタグで、書いた順。 */
+  | { kind: "tags"; from: number; to: number; tags: string[] };
 
 /** 中の URL を本文に書いた URL として扱わないもの（コード・リンクの行き先など）。 */
 const NO_CARDS = new Set(["CodeBlock", "HTMLBlock", "CommentBlock", "LinkReference", "Link", "Image"]);
 
 /**
- * 行ごと置き換える候補（表・mermaid のコードブロック・URL だけの行）を集める。
+ * 段落の中で `[[タグ]]` だけを書いた行（空白で区切って複数書いてもよい）を、行の番号とタグの組で返す。
+ * コードやリンクの中の `[[タグ]]` は段落の直下の BracketTag にならないので、ここには入らない。
+ */
+function tagLines(doc: Text, paragraph: SyntaxNode): Map<number, string[]> {
+  const out = new Map<number, string[]>();
+  const nodes = paragraph.getChildren("BracketTag");
+  for (let i = 0; i < nodes.length; ) {
+    const line = doc.lineAt(nodes[i].from);
+    const tags: string[] = [];
+    let rest = "";
+    let pos = Math.max(line.from, paragraph.from);
+    for (; i < nodes.length && nodes[i].from <= line.to; i++) {
+      rest += doc.sliceString(pos, nodes[i].from);
+      tags.push(tagOf(doc, nodes[i]));
+      pos = nodes[i].to;
+    }
+    rest += doc.sliceString(pos, line.to);
+    if (rest.trim() === "") out.set(line.number, tags);
+  }
+  return out;
+}
+
+/** 段落の中で、`[[タグ]]` だけの行が 2 行以上続くところを集める。 */
+function tagRuns(doc: Text, paragraph: SyntaxNode): BlockCandidate[] {
+  const runs: { first: number; last: number; tags: string[] }[] = [];
+  for (const [n, tags] of tagLines(doc, paragraph)) {
+    const run = runs[runs.length - 1];
+    if (run?.last === n - 1) {
+      run.last = n;
+      run.tags.push(...tags);
+    } else {
+      runs.push({ first: n, last: n, tags });
+    }
+  }
+  return runs
+    .filter((run) => run.last > run.first)
+    .map(({ first, last, tags }) => ({ kind: "tags", from: doc.line(first).from, to: doc.line(last).to, tags }));
+}
+
+/**
+ * 一覧の項目がすべて `- [[タグ]]` だけで、2 つ以上あれば、一覧全体の候補を返す。
  *
- * 表と図は、文書の直下にあるものだけを置き換える（引用や箇条書きの中では行の頭に記号が付く）。
+ * 一覧のすぐ下に空行をはさまずに書いた URL だけの行は、構文木では最後の項目の続きになる。
+ * リンクカードにする行なので、一覧には含めない。
+ */
+function tagList(doc: Text, list: SyntaxNode): BlockCandidate | null {
+  const first = doc.lineAt(list.from);
+  let last = doc.lineAt(list.to);
+  while (last.text.trim() === "" || BARE_URL_RE.test(last.text.trim())) last = doc.line(last.number - 1);
+
+  const lines = new Map<number, string[]>();
+  for (const item of list.getChildren("ListItem")) {
+    for (const paragraph of item.getChildren("Paragraph")) {
+      for (const [n, tags] of tagLines(doc, paragraph)) lines.set(n, tags);
+    }
+  }
+  for (let n = first.number; n <= last.number; n++) {
+    const { text } = doc.line(n);
+    if (text.trim() !== "" && !(lines.has(n) && /^[-*+]\s/.test(text))) return null;
+  }
+  return lines.size < 2 ? null : { kind: "tags", from: first.from, to: last.to, tags: [...lines.values()].flat() };
+}
+
+/** 文書の順に並べ、行が隣り合うリンクカードを 1 つにまとめる。空行をはさんだものはまとめない。 */
+function joinLinkCards(blocks: BlockCandidate[]): BlockCandidate[] {
+  const out: BlockCandidate[] = [];
+  for (const block of blocks.sort((a, b) => a.from - b.from)) {
+    const prev = out[out.length - 1];
+    if (prev?.kind === "linkCards" && block.kind === "linkCards" && prev.to + 1 === block.from) {
+      prev.to = block.to;
+      prev.urls.push(...block.urls);
+    } else {
+      out.push(block);
+    }
+  }
+  return out;
+}
+
+/**
+ * 行ごと置き換える候補（表・mermaid のコードブロック・URL だけの行・タグだけの行の並び）を集める。
+ *
+ * 表・図・タグの並びは、文書の直下にあるものだけを置き換える（引用や箇条書きの中では行の頭に記号が付く）。
  * URL だけの行は、どこにあってもリンクカードにする。Markdown では、箇条書き・引用・表のすぐ下の行は
  * その続き、`---` のすぐ上の行は見出しとして読まれるが、空行をはさまずに書いても同じに見せる。
  * `- URL` や `> URL` のように記号の付いた行は、URL だけの行とはみなさない。
@@ -514,7 +604,7 @@ function collectBlocks(state: EditorState): BlockCandidate[] {
           for (let n = last.number + 1; n <= doc.lineAt(ref.to).number; n++) {
             const line = doc.line(n);
             const m = BARE_URL_RE.exec(line.text.trim());
-            if (m) out.push({ kind: "linkCard", from: line.from, to: line.to, url: m[1] });
+            if (m) out.push({ kind: "linkCards", from: line.from, to: line.to, urls: [m[1]] });
           }
           if (!top(ref.node)) return false;
           out.push({ kind: "table", from: ref.from, to: last.to, source: doc.sliceString(ref.from, last.to) });
@@ -533,6 +623,18 @@ function collectBlocks(state: EditorState): BlockCandidate[] {
           return false;
         }
 
+        // 一覧や段落の中にも URL だけの行があるので、続けて中を見る。
+        case "BulletList": {
+          const list = ref.node.parent?.name === "Document" ? tagList(doc, ref.node) : null;
+          if (list) out.push(list);
+          return;
+        }
+
+        case "Paragraph": {
+          if (ref.node.parent?.name === "Document") out.push(...tagRuns(doc, ref.node));
+          return;
+        }
+
         case "URL":
         case "Autolink": {
           const line = doc.lineAt(ref.from);
@@ -540,14 +642,28 @@ function collectBlocks(state: EditorState): BlockCandidate[] {
           const m = BARE_URL_RE.exec(text);
           const to = ref.name === "URL" ? bareUrlEnd(state, ref.to) : ref.to;
           if (m && doc.sliceString(ref.from, to) === text) {
-            out.push({ kind: "linkCard", from: line.from, to: line.to, url: m[1] });
+            out.push({ kind: "linkCards", from: line.from, to: line.to, urls: [m[1]] });
           }
           return false;
         }
       }
     },
   });
-  return out;
+  return joinLinkCards(out);
+}
+
+/** 候補の代わりに見せる、描いた結果。 */
+function blockWidget(c: BlockCandidate, stamp: number): WidgetType {
+  switch (c.kind) {
+    case "table":
+      return new TableWidget(c.source, stamp);
+    case "mermaid":
+      return new MermaidWidget(c.source);
+    case "linkCards":
+      return new LinkCardsWidget(c.urls);
+    case "tags":
+      return new TagChipsWidget(c.tags, stamp);
+  }
 }
 
 /** 集めた候補のうち、カーソルが外れているものを描いた結果に置き換える。 */
@@ -558,12 +674,7 @@ function buildBlocks(state: EditorState, candidates: readonly BlockCandidate[]):
   const out: Range<Decoration>[] = [];
   for (const c of candidates) {
     if (reveal.range(c.from, c.to)) continue;
-    const widget =
-      c.kind === "table"
-        ? new TableWidget(c.source, host.stamp)
-        : c.kind === "mermaid"
-          ? new MermaidWidget(c.source)
-          : new LinkCardWidget(c.url);
+    const widget = blockWidget(c, host.stamp);
     // 行ごとのブロックとして置き換える。行の中に置くと、カーソル用の要素がカードの下に
     // 空の行を作ってしまう。
     out.push(Decoration.replace({ widget, block: true }).range(c.from, c.to));
@@ -599,7 +710,8 @@ const blockField = StateField.define<Blocks>({
 });
 
 /**
- * 上下キー（Ctrl + N / Ctrl + P も）で、描いた結果に置き換えている行（表・図・リンクカード）へ入れるようにする。
+ * 上下キー（Ctrl + N / Ctrl + P も）で、描いた結果に置き換えている行（表・図・リンクカード・
+ * タグのチップ）へ入れるようにする。
  * CodeMirror は行ごとのブロックを上下の移動で飛ばすので、隣がそうした行なら、その行の端へ
  * カーソルを置く。カーソルが入ると元の記述に戻るので、そのまま書き直せる。
  */
@@ -687,12 +799,9 @@ export const followAtCursor: Command = (view) => {
   for (const side of [-1, 1] as const) {
     for (let n: SyntaxNode | null = tree.resolveInner(pos, side); n; n = n.parent) {
       switch (n.name) {
-        case "BracketTag": {
-          const [open, close] = n.getChildren("BracketTagMark");
-          if (!open || !close) return false;
-          host.onFollowTag(normalizeTag(doc.sliceString(open.to, close.from)));
+        case "BracketTag":
+          host.onFollowTag(tagOf(doc, n));
           return true;
-        }
         case "Link":
         case "Autolink": {
           const url = n.getChild("URL");

@@ -189,6 +189,7 @@ export namespace linkcard {
 	    image?: string;
 	    siteName?: string;
 	    author?: string;
+	    start?: number;
 	
 	    static createFrom(source: any = {}) {
 	        return new Preview(source);
@@ -203,6 +204,7 @@ export namespace linkcard {
 	        this.image = source["image"];
 	        this.siteName = source["siteName"];
 	        this.author = source["author"];
+	        this.start = source["start"];
 	    }
 	}
 

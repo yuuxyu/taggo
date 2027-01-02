@@ -188,6 +188,46 @@ func TestFetchYouTubePicksLargestThumbnail(t *testing.T) {
 	}
 }
 
+func TestFetchYouTubeReadsStart(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_, _ = w.Write([]byte(`{"title":"動画"}`))
+	}))
+	defer srv.Close()
+	c := newTestClient(srv)
+
+	for query, want := range map[string]int{
+		"":                          0,
+		"?t=20285":                  20285,
+		"?t=6870s":                  6870,
+		"?t=1h2m3s":                 3723,
+		"?t=2m3s":                   123,
+		"?t=1h":                     3600,
+		"?t=1h3s":                   3603,
+		"?si=abc&t=369":             369,
+		"?t=0":                      0,
+		"?t=":                       0,
+		"?t=-30":                    0,
+		"?t=-1m":                    0,
+		"?t=abc":                    0,
+		"?t=1.5h":                   0,
+		"?t=1h30":                   0,
+		"?t=3s1h":                   0,
+		"?t=99999999999999999999":   0,
+		"?t=99999999999999999999h":  0,
+		"?t=9223372036854775807":    0,
+		"?start=30":                 0,
+		"?list=RDabc&start_radio=1": 0,
+	} {
+		p, err := c.Fetch(context.Background(), "https://youtu.be/abc"+query)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if p.Start != want {
+			t.Errorf("%q の Start = %d, want %d", query, p.Start, want)
+		}
+	}
+}
+
 func TestFetchXUsesOEmbed(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path != "/x-oembed" {
