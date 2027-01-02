@@ -4,6 +4,24 @@
 
 書式は [Keep a Changelog](https://keepachangelog.com/ja/1.1.0/) に、バージョン番号は [セマンティックバージョニング](https://semver.org/lang/ja/) に従います。
 
+## [0.15.0] - 2027-01-02
+
+Markdown ファイルの呼び名を「ノート」に統一しました。画面とドキュメントで「ページ」と「ノート」が混ざっていたのをそろえています。Claude Desktop などの MCP クライアントへ渡す名前も、一部変わりました。
+
+### 変更
+
+- 画面とドキュメントで「ページ」と呼んでいた Markdown ファイルを、すべて「ノート」と呼ぶようにした
+  - 「関連ページ」は「関連ノート」、「まだ無いページ」は「まだ無いノート」になる
+  - 「タグのページ」（`golang.md` など、ファイル名がそのタグのノート）は「タグを表すノート」と呼び、「タグを付けたノート」と区別する
+- **互換性のない変更**：MCP サーバーの引数・出力・プロンプトの名前を変えた。古い名前は使えないので、名前を指定しているスクリプトや指示文があれば書き換えが必要になる
+  - 引数の `missing_page_only` は `missing_note_only`
+  - 出力の `tag_page` は `tag_note`、`missing_tag_pages` は `missing_tag_notes`、タグの `page` は `note`
+  - プロンプトの `write_missing_pages` は `write_missing_notes`
+
+### 修正
+
+- 画像ビューアを開いている間に Ctrl + [ / Ctrl + ] を押すと、ビューアが閉じて前後の画面へ移っていたのを直した。Alt + ← / → と同じく、何も起こらない
+
 ## [0.14.1] - 2027-01-01
 
 URL だけの行を、前後に空行を入れなくてもリンクカードにするようにしました。X のプロフィールのカードにはアイコンが出ます。`---` や `===` で書いた見出しが小さく薄く表示されていたのも直しています。
@@ -364,6 +382,7 @@ Ctrl + L で、どの画面からでも検索バーへ移れるようにしま�
 - ユーザ設定（起動時のフォルダ・既定の並び順・走査の上限件数・テーマ）
 - `--folder` オプションで開くフォルダを指定して起動
 
+[0.15.0]: https://github.com/yuuxyu/taggo/releases/tag/v0.15.0
 [0.14.1]: https://github.com/yuuxyu/taggo/releases/tag/v0.14.1
 [0.14.0]: https://github.com/yuuxyu/taggo/releases/tag/v0.14.0
 [0.13.1]: https://github.com/yuuxyu/taggo/releases/tag/v0.13.1
